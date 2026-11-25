@@ -62,17 +62,32 @@ namespace FlameAndBlame.EditorTools
             ground.name = "Ground";
             ground.transform.localScale = new Vector3(10f, 1f, 10f);
 
-            // Cameras + player
+            var player = CreatePlayer(Vector3.zero, 0f, controller);
+            if (!player) return;
+
+            System.IO.Directory.CreateDirectory("Assets/Scenes");
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            AddToBuildSettings(ScenePath);
+            Selection.activeGameObject = player;
+            Debug.Log($"[FirefighterFP] Scene created: {ScenePath}");
+        }
+
+        /// <summary>Spawns FP controller + cameras + animated firefighter body into the open scene.</summary>
+        public static GameObject CreatePlayer(Vector3 position, float yaw, AnimatorController controller = null)
+        {
+            if (!controller) controller = BuildAnimatorController();
+            if (!controller) return null;
+
             var mainCam = Spawn(MainCameraPath);
             var player = Spawn(PlayerCapsulePath);
             var followCam = Spawn(FollowCameraPath);
-            if (!mainCam || !player || !followCam) return;
+            if (!mainCam || !player || !followCam) return null;
 
             player.name = "FirefighterPlayer";
-            player.transform.position = Vector3.zero;
+            player.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
 
             var fpc = player.GetComponent<FirstPersonController>();
-            fpc.GroundLayers = 1 << LayerMask.NameToLayer("Default");
+            fpc.GroundLayers = Physics.AllLayers & ~(1 << 2); // everything except Ignore Raycast
 
             // Hide the placeholder capsule mesh
             var capsuleVisual = player.transform.Find("Capsule");
@@ -128,21 +143,17 @@ namespace FlameAndBlame.EditorTools
             foreach (var r in model.GetComponentsInChildren<Renderer>())
                 r.shadowCastingMode = ShadowCastingMode.On;
 
-            System.IO.Directory.CreateDirectory("Assets/Scenes");
-            EditorSceneManager.SaveScene(scene, ScenePath);
-            AddToBuildSettings(ScenePath);
-            Selection.activeGameObject = player;
-            Debug.Log($"[FirefighterFP] Scene created: {ScenePath}");
+            return player;
         }
 
-        static GameObject Spawn(string path)
+        public static GameObject Spawn(string path)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (!prefab) { Debug.LogError($"[FirefighterFP] Prefab not found: {path}"); return null; }
             return (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         }
 
-        static Bounds GetBounds(GameObject go)
+        public static Bounds GetBounds(GameObject go)
         {
             var rs = go.GetComponentsInChildren<Renderer>();
             if (rs.Length == 0) return new Bounds(go.transform.position, Vector3.zero);
@@ -151,7 +162,7 @@ namespace FlameAndBlame.EditorTools
             return b;
         }
 
-        static AnimatorController BuildAnimatorController()
+        public static AnimatorController BuildAnimatorController()
         {
             // Make all firefighter clips loop
             var importer = (ModelImporter)AssetImporter.GetAtPath(FirefighterFbx);
@@ -200,7 +211,7 @@ namespace FlameAndBlame.EditorTools
             return controller;
         }
 
-        static void AddToBuildSettings(string path)
+        public static void AddToBuildSettings(string path)
         {
             var scenes = EditorBuildSettings.scenes.ToList();
             if (scenes.Any(s => s.path == path)) return;
