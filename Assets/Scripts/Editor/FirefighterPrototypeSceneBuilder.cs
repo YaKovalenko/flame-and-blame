@@ -61,11 +61,18 @@ namespace FlameAndBlame.EditorTools
             BuildBrigade(incident, houseB);
 
             var spawn = new Vector3(houseB.center.x - 16f, 0.05f, -2.2f);
-            var player = FirefighterFPSceneBuilder.CreatePlayer(spawn, 70f);
+            var animCtrl = FirefighterFPSceneBuilder.BuildAnimatorController();
+            var player = PassShakeDemoBuilder.CreatePlayer(spawn, 90f, animCtrl);
+            // teammate on the sidewalk in front of the house – his PASS is already beeping
+            PassShakeDemoBuilder.CreateBuddy(new Vector3(houseB.center.x + 3f, 0.05f, -4.4f), -150f, animCtrl);
 
             AddMissingColliders(town);
             AddMissingColliders(incident);
             BuildGround(town);
+
+            // thermal layer: fires, firefighters, hose/extinguisher, player TIC + furniture near the fires
+            ThermalSetup.Apply();
+            AddHouseThermalBodies(incident);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             FirefighterFPSceneBuilder.AddToBuildSettings(ScenePath);
@@ -99,6 +106,11 @@ namespace FlameAndBlame.EditorTools
             ground.transform.SetParent(parent);
             ground.transform.position = new Vector3(0f, -0.02f, 10f);
             ground.transform.localScale = new Vector3(60f, 1f, 60f);
+            // a solid 1 m thick slab instead of the paper-thin plane collider, so fast or dropped bodies can't tunnel through
+            Object.DestroyImmediate(ground.GetComponent<Collider>());
+            var slab = ground.AddComponent<BoxCollider>();
+            slab.center = new Vector3(0f, -0.5f, 0f);
+            slab.size = new Vector3(10f, 1f, 10f);
             System.IO.Directory.CreateDirectory("Assets/Materials");
             const string matPath = "Assets/Materials/M_Ground.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
@@ -296,16 +308,16 @@ namespace FlameAndBlame.EditorTools
             Place(J + "Equipment/CoiledFireHoseYellow.prefab", new Vector3(hb.center.x - 7f, 0, sw), 0, eq);
             Place(J + "Equipment/CoiledFireHoseWhite.prefab", new Vector3(hb.center.x - 8.2f, 0, sw), 30, eq);
             Place(J + "Equipment/HighPressureHose.prefab", new Vector3(hb.center.x - 3f, 0, sw), 0, eq);
-            Place(J + "Equipment/Nozzle.prefab", new Vector3(hb.center.x - 1f, 0, sw - 0.6f), 0, eq);
-            Place(J + "Equipment/Axe.prefab", new Vector3(hb.min.x - 1.5f, 0, sw), 45, eq);
+            PassShakeDemoBuilder.CreateHose(eq, new Vector3(hb.max.x + 1.5f, 0, -3.4f), new Vector3(hb.center.x - 1f, 0.15f, sw - 0.3f));
+            PassShakeDemoBuilder.Grab(J + "Equipment/Axe.prefab", new Vector3(hb.min.x - 1.5f, 0.05f, sw), 3f, eq, "Axe", 0.9f, lying: true);
             Place(J + "Equipment/Shovel.prefab", new Vector3(hb.min.x - 2.2f, 0, sw), 10, eq);
             Place(J + "Equipment/Chainsaw.prefab", new Vector3(hb.min.x - 3f, 0, sw), 70, eq);
-            Place(J + "Equipment/Canister.prefab", new Vector3(hb.min.x - 3.8f, 0, sw), 0, eq);
+            PassShakeDemoBuilder.Grab(J + "Equipment/Canister.prefab", new Vector3(hb.min.x - 3.8f, 0.01f, sw), 16f, eq, "Canister", 0.5f);
             Place(J + "Equipment/ElectricGenerator.prefab", new Vector3(hb.max.x + 2f, 0, 4.2f), 90, eq);
             Place(J + "Equipment/ExtensionCord.prefab", new Vector3(hb.max.x + 3.5f, 0, 4.2f), 0, eq);
             Place(J + "Equipment/Stretcher.prefab", new Vector3(hb.min.x - 12f, 0, -4.2f), 90, eq);
-            Place(Lpi + "20_Utility/SM_LPI_Util_FirstAid_01.prefab", new Vector3(hb.min.x - 10.5f, 0, -4.3f), 0, eq);
-            Place(Lpi + "20_Utility/SM_LPI_Util_Extinguisher_01.prefab", new Vector3(hb.center.x - 9.5f, 0, sw), 0, eq);
+            PassShakeDemoBuilder.Grab(Lpi + "20_Utility/SM_LPI_Util_FirstAid_01.prefab", new Vector3(hb.min.x - 10.5f, 0.01f, -4.3f), 2f, eq, "FirstAidKit");
+            PassShakeDemoBuilder.AddExtinguisherSpray(PassShakeDemoBuilder.Grab(Lpi + "20_Utility/SM_LPI_Util_Extinguisher_01.prefab", new Vector3(hb.center.x - 3.2f, 0.01f, sw), 8f, eq, "Extinguisher"));
             Place(Lpi + "20_Utility/SM_LPI_Util_Ladder_01.prefab", new Vector3(hb.max.x - 1f, 0, sw), 0, eq);
 
             // cordon: cones across the street on both sides of the incident
@@ -318,7 +330,29 @@ namespace FlameAndBlame.EditorTools
                 }
         }
 
-        static void AddFire(string vfxPath, Vector3 pos, Transform parent, float hp)
+        /// Furniture and wall pieces of the burning house that are close enough to a fire to heat up get a ThermalBody.
+        static void AddHouseThermalBodies(Transform incident)
+        {
+            var house = incident.Find("BurningHouse");
+            if (!house) return;
+            var fires = incident.GetComponentsInChildren<FireSource>();
+            int added = 0;
+            foreach (var r in house.GetComponentsInChildren<MeshRenderer>())
+            {
+                var go = r.gameObject;
+                if (go.GetComponent<FlameAndBlame.Thermal.ThermalBody>()) continue;
+                var b = r.bounds;
+                if (b.size.magnitude > 8f) continue; // floors/ceilings stay ambient environment
+                bool near = false;
+                foreach (var f in fires) if (b.SqrDistance(f.transform.position) < 4.5f * 4.5f) { near = true; break; }
+                if (!near) continue;
+                ThermalSetup.AddBody(go, ThermalSetup.Default, 20f);
+                added++;
+            }
+            Debug.Log($"[FirefighterProto] thermal bodies in house: {added}");
+        }
+
+        public static void AddFire(string vfxPath, Vector3 pos, Transform parent, float hp)
         {
             var root = new GameObject("Fire");
             root.transform.SetParent(parent);
@@ -383,7 +417,7 @@ namespace FlameAndBlame.EditorTools
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!mf.sharedMesh || mf.GetComponent<Collider>()) continue;
-                if (mf.GetComponentInParent<ParticleSystem>()) continue;
+                if (mf.GetComponentInParent<ParticleSystem>() || mf.GetComponentInParent<Rigidbody>() || mf.GetComponentInParent<CharacterController>()) continue;
                 if (mf.sharedMesh.bounds.size.magnitude < 0.25f) continue;
                 mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
             }

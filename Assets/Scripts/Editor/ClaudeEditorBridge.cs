@@ -18,19 +18,28 @@ namespace FlameAndBlame.EditorTools
         const string OutDir = "Temp/claude_out";
         static double _next;
 
-        static ClaudeEditorBridge() { EditorApplication.update += Poll; }
+        static ClaudeEditorBridge()
+        {
+            EditorApplication.update += Poll;
+            Application.logMessageReceivedThreaded += (msg, stack, type) =>
+            {
+                if (type == LogType.Log && !msg.StartsWith("[")) return;
+                try { File.AppendAllText("Temp/claude_console.txt", "[" + type + "] " + msg + "\n" + (type == LogType.Log ? "" : stack) + "\n"); } catch { }
+            };
+        }
 
         static void Poll()
         {
             System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            if (EditorApplication.isPlaying && !EditorApplication.isPaused) EditorApplication.QueuePlayerLoopUpdate(); // keep play mode ticking while the editor is unfocused
             PollInner();
         }
 
         static void PollInner()
         {
             if (EditorApplication.timeSinceStartup < _next) return;
-            _next = EditorApplication.timeSinceStartup + 1.0;
-            if (!File.Exists(CmdFile) || EditorApplication.isCompiling || EditorApplication.isPlaying) return;
+            _next = EditorApplication.timeSinceStartup + (EditorApplication.isPlaying ? 0.05 : 1.0);
+            if (!File.Exists(CmdFile) || EditorApplication.isCompiling) return;
             var lines = File.ReadAllLines(CmdFile);
             File.Delete(CmdFile);
             Directory.CreateDirectory(OutDir);
@@ -54,10 +63,18 @@ namespace FlameAndBlame.EditorTools
                 case "refresh": AssetDatabase.Refresh(); break;
                 case "open": EditorSceneManager.OpenScene(arg); break;
                 case "build_proto": FirefighterPrototypeSceneBuilder.BuildNoPrompt(); break;
+                case "build_pass": PassShakeDemoBuilder.BuildNoPrompt(); break;
+                case "build_thermal": ThermalDemoBuilder.BuildNoPrompt(); break;
+                case "build_rescue": RescueDemoBuilder.BuildNoPrompt(); break;
                 case "dump": Dump(arg, log); break;
                 case "shot": Shot(arg); break;
+                case "camshot": { var c = Camera.main.transform; var e = c.eulerAngles; Shot(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4} {5} {6}", arg, c.position.x, c.position.y, c.position.z, e.x, e.y, Camera.main.fieldOfView)); break; }
                 case "find": FindNamed(arg); break;
-                default: throw new System.Exception("unknown command");
+                case "tree": Tree(arg); break;
+                case "play": PlayerSettings.runInBackground = true; EditorApplication.isPlaying = true; break;
+                case "stop": EditorApplication.isPlaying = false; break;
+                case "gameview": EditorApplication.ExecuteMenuItem("Window/General/Game"); break;
+                default: PlayCommands.Run(parts[0], arg, log); break;
             }
         }
 
@@ -85,6 +102,15 @@ namespace FlameAndBlame.EditorTools
             File.WriteAllText(Path.Combine(OutDir, "find_" + sub + ".txt"), sb.ToString());
         }
 
+        static void Tree(string rootName)
+        {
+            var root = GameObject.Find(rootName);
+            var sb = new StringBuilder();
+            void Walk(Transform t, int d) { sb.Append(new string(' ', d * 2)).AppendLine($"{t.name} lp={F(t.localPosition)} wp={F(t.position)}"); foreach (Transform c in t) Walk(c, d + 1); }
+            if (root) Walk(root.transform, 0);
+            File.WriteAllText(Path.Combine(OutDir, "tree_" + rootName + ".txt"), sb.ToString());
+        }
+
         static string F(Vector3 v) => $"({v.x:0.0},{v.y:0.0},{v.z:0.0})";
 
         // shot name px py pz rx ry [fov] [ortho_size]
@@ -103,7 +129,7 @@ namespace FlameAndBlame.EditorTools
             cam.clearFlags = CameraClearFlags.Skybox;
             var rt = new RenderTexture(1280, 720, 24);
             cam.targetTexture = rt;
-            bool fog = RenderSettings.fog; RenderSettings.fog = false;
+            bool fog = RenderSettings.fog; if (!name.StartsWith("fog")) RenderSettings.fog = false;
             cam.Render();
             RenderSettings.fog = fog;
             RenderTexture.active = rt;
