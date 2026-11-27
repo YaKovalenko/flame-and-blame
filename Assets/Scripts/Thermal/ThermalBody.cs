@@ -36,8 +36,23 @@ namespace FlameAndBlame.Thermal
 
         public float Temperature => temperature;
         public bool HasInternalHeat => internalTemperature > -100f;
-        public float Emissivity => profile ? profile.emissivity : 0.95f;
-        public float Reflectivity => profile ? profile.reflectivity : 0f;
+        /// Effective emissivity: a water film (ε≈0.96) covers the surface – wet polished metal shows its real temperature.
+        public float Emissivity => Mathf.Lerp(profile ? profile.emissivity : 0.95f, 0.96f, Mathf.Clamp01(wetness * 1.5f));
+        public float Reflectivity => (profile ? profile.reflectivity : 0f) * (1f - Mathf.Clamp01(wetness * 1.5f));
+
+        [Tooltip("Per-renderer surface temperature offsets (°C), aligned with 'renderers': exposed skin, helmet, SCBA cylinder. " +
+                 "Simplified surface regions; they ride on the body temperature and its heating/cooling.")]
+        public float[] regionOffsets;
+
+        /// Surface temperature of one region (renderer index).
+        public float RegionTemperature(int i)
+        {
+            float off = regionOffsets != null && i < regionOffsets.Length ? regionOffsets[i] : 0f;
+            // offsets fade when the whole body is pushed far from its rest temperature (e.g. soaked or scorched)
+            return temperature + off * Mathf.Clamp01(1f - Mathf.Abs(temperature - (HasInternalHeat ? internalTemperature : temperature)) / 30f);
+        }
+
+        public float GetSurfaceTemperature() => temperature;
         public ThermalReflectionSurface Reflection { get; private set; }
         public bool Ignited { get; private set; }
         internal int[] SubmeshCounts { get; private set; }
@@ -75,6 +90,9 @@ namespace FlameAndBlame.Thermal
 
         /// Instant temperature change (°C at capacity 1), e.g. touching a hot/cold item.
         public void AddEnergy(float degrees) => SetTemperature(temperature + degrees / Capacity);
+
+        /// Cooling input for the current step (°C/s at capacity 1), e.g. a cold draft or a cooling plate.
+        public void ApplyCooling(float amount) => _heatIn -= Mathf.Max(0f, amount);
 
         /// Water hitting the surface: cools, wets, and makes steam when hot. amount ≈ litres-ish per call.
         public void ApplyWater(float amount, Vector3 point)

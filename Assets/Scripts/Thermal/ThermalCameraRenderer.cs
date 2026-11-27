@@ -26,6 +26,8 @@ namespace FlameAndBlame.Thermal
         [Tooltip("Temperature written where nothing is hit (open sky is cold in long-wave IR).")]
         [SerializeField] float skyTemperature = -20f;
         [SerializeField] int maxMirrors = 2;
+        [Tooltip("± °C of per-object temperature variation for non-simulated scenery (gives indoor scenes structure).")]
+        [SerializeField] float environmentVariation = 1.2f;
 
         static readonly int TempId = Shader.PropertyToID("_ThermalTemp");
         static readonly int EmisId = Shader.PropertyToID("_ThermalEmissivity");
@@ -36,7 +38,9 @@ namespace FlameAndBlame.Thermal
         static readonly int MirrorVPId = Shader.PropertyToID("_ThermalMirrorVP");
         static readonly int MirrorTexId = Shader.PropertyToID("_ThermalReflectionTex");
 
-        struct Entry { public Renderer R; public int Subs; }
+        // Offset: small per-object temperature difference (°C). Real rooms are never perfectly isothermal – materials,
+        // sun, drafts – and the camera's gain makes those 0.5–2 °C differences into readable edges.
+        struct Entry { public Renderer R; public int Subs; public float Offset; public float Emissivity; }
 
         CommandBuffer _cmd;
         RenderTexture _rt;
@@ -45,6 +49,7 @@ namespace FlameAndBlame.Thermal
         readonly HashSet<ThermalReflectionSurface> _activeMirrors = new HashSet<ThermalReflectionSurface>();
         readonly List<Entry> _environment = new List<Entry>();
         bool _gathered;
+        float _nextGather;
         readonly Plane[] _planes = new Plane[6];
         float _nextRender;
 
@@ -62,11 +67,50 @@ namespace FlameAndBlame.Thermal
         public float SceneMin { get; private set; } = 15f;
         public float SceneMax { get; private set; } = 40f;
         public bool HasSceneStats { get; private set; }
+        /// Fraction of (non-sky) pixels above HotThreshold – drives the automatic HIGH / LOW sensitivity switch.
+        public float HotFraction { get; private set; }
+        public const float HotThreshold = 150f;
         public const int EqBins = 128;
         readonly int[] _hist = new int[EqBins];
         readonly float[] _curve = new float[EqBins];
         /// AGC brightness curve over SceneMin..SceneMax (0..1 per bin).
         public float[] EqualizationCurve => _curve;
+
+        /// Raw (un-clipped) min/max of the last frame, for diagnostics.
+        public float RawMin { get; private set; }
+        public float RawMax { get; private set; }
+        public int MirrorsActive => _activeMirrors.Count;
+
+        float[] _last;
+        Matrix4x4 _lastVP, _pendingVP, _renderVP;
+
+        /// Apparent temperature the sensor recorded at a world point (last readback), NaN if off-screen / no data.
+        /// Reads the thermal data itself – used by debug tools and regression tests.
+        // AsyncGPUReadback returns rows in GPU memory order: top row first on D3D/Metal/Vulkan (UV starts at top)
+        public float SampleApparent(Vector3 world) => SampleApparent(world, SystemInfo.graphicsUVStartsAtTop);
+
+        public float SampleApparent(Vector3 world, bool flipV) => SampleApparent(world, flipV, 0);
+
+        /// Max over a (2r+1)² pixel window – the same thing the spot meter does.
+        public float SampleApparent(Vector3 world, bool flipV, int r)
+        {
+            if (_last == null) return float.NaN;
+            Vector4 c = _lastVP * new Vector4(world.x, world.y, world.z, 1f);
+            if (c.w <= 0f) return float.NaN;
+            float u = c.x / c.w * 0.5f + 0.5f, v = c.y / c.w * 0.5f + 0.5f;
+            if (flipV) v = 1f - v;
+            if (u < 0f || u > 1f || v < 0f || v > 1f) return float.NaN;
+            int x = Mathf.Clamp((int)(u * resolution.x), 0, resolution.x - 1);
+            int y = Mathf.Clamp((int)(v * resolution.y), 0, resolution.y - 1);
+            float best = float.MinValue;
+            for (int dy = -r; dy <= r; dy++)
+                for (int dx = -r; dx <= r; dx++)
+                {
+                    int xx = Mathf.Clamp(x + dx, 0, resolution.x - 1), yy = Mathf.Clamp(y + dy, 0, resolution.y - 1);
+                    best = Mathf.Max(best, _last[yy * resolution.x + xx]);
+                }
+            return best;
+        }
 
         /// The holder's own body: not seen directly by its own sensor, but still visible in reflections.
         public ThermalBody Owner { get; set; }
@@ -106,6 +150,7 @@ namespace FlameAndBlame.Thermal
             {
                 _nextReadback = Time.unscaledTime + 0.25f;
                 _readbackPending = true;
+                _pendingVP = _renderVP;
                 AsyncGPUReadback.Request(_rt, 0, TextureFormat.RFloat, OnReadback);
             }
         }
@@ -116,7 +161,12 @@ namespace FlameAndBlame.Thermal
             if (req.hasError || !_rt) return;
             NativeArray<float> d = req.GetData<float>();
             int w = resolution.x, h = resolution.y;
-            CenterTemperature = d[(h / 2) * w + w / 2];
+            // spot meter: hottest value in a small window around the crosshair (like real TICs' spot box)
+            float spot = float.MinValue;
+            for (int sy = -4; sy <= 4; sy++)
+                for (int sx = -4; sx <= 4; sx++)
+                    spot = Mathf.Max(spot, d[(h / 2 + sy) * w + w / 2 + sx]);
+            CenterTemperature = spot;
 
             // automatic gain control, like real TICs: range = scene min..max, brightness curve = clipped histogram
             // equalisation (each temperature band gets screen contrast in proportion to how much of the image it covers,
@@ -129,9 +179,48 @@ namespace FlameAndBlame.Thermal
                 if (t < tMin) tMin = t;
                 if (t > tMax) tMax = t;
             }
+            int hot = 0, valid = 0;
+            for (int i = 0; i < d.Length; i += 2)
+            {
+                if (d[i] <= skyTemperature + 0.5f) continue;
+                valid++;
+                if (d[i] >= HotThreshold) hot++;
+            }
+            HotFraction = valid > 0 ? hot / (float)valid : 0f;
             if (tMin > tMax) return;
-            float lo = Mathf.Min(tMin, ThermalSimulation.Ambient - 4f);
-            float hi = Mathf.Max(tMax, lo + 20f);
+
+            // keep a copy for spot/diagnostic sampling (4 Hz, ~50k floats – no per-frame readback)
+            if (_last == null || _last.Length != d.Length) _last = new float[d.Length];
+            d.CopyTo(_last);
+            _lastVP = _pendingVP;
+
+            // robust range: 1st / 99th percentile (isolated extreme pixels can't blow the scale)
+            float lo0 = tMin, hi0 = Mathf.Max(tMax, tMin + 1f);
+            System.Array.Clear(_hist, 0, EqBins);
+            int n0 = 0;
+            for (int i = 0; i < d.Length; i += 2)
+            {
+                float t = d[i];
+                if (t <= skyTemperature + 0.5f) continue;
+                _hist[Mathf.Clamp((int)((t - lo0) / (hi0 - lo0) * (EqBins - 1)), 0, EqBins - 1)]++;
+                n0++;
+            }
+            int a0 = 0, pLo = 0, pHi = EqBins - 1;
+            bool foundLo = false;
+            for (int b = 0; b < EqBins; b++)
+            {
+                a0 += _hist[b];
+                if (!foundLo && a0 >= n0 * 0.01f) { pLo = b; foundLo = true; }
+                if (a0 >= n0 * 0.99f) { pHi = b; break; }
+            }
+            float pctLo = lo0 + (hi0 - lo0) * pLo / (EqBins - 1f);
+            float pctHi = lo0 + (hi0 - lo0) * (pHi + 1) / (EqBins - 1f);
+            RawMin = tMin; RawMax = tMax;
+            float lo = Mathf.Min(pctLo, ThermalSimulation.Ambient - 4f);
+            float hi = Mathf.Max(pctHi, lo + 20f);
+            // hysteresis: ignore small range wobble (prevents the image from "breathing")
+            if (HasSceneStats && Mathf.Abs(hi - SceneMax) < (SceneMax - SceneMin) * 0.08f) hi = SceneMax;
+            if (HasSceneStats && Mathf.Abs(lo - SceneMin) < 1.5f) lo = SceneMin;
 
             int bins = EqBins, count = 0;
             System.Array.Clear(_hist, 0, bins);
@@ -163,11 +252,13 @@ namespace FlameAndBlame.Thermal
         void Render()
         {
             if (!surfaceMaterial || _cmd == null) return;
-            if (!_gathered) GatherEnvironment();
+            // scenery list is refreshed every few seconds (objects spawned/enabled later must show up too)
+            if (!_gathered || Time.unscaledTime >= _nextGather) { _nextGather = Time.unscaledTime + 3f; GatherEnvironment(); }
 
             float aspect = resolution.x / (float)resolution.y;
             Matrix4x4 proj = Matrix4x4.Perspective(fieldOfView, aspect, nearClip, farClip);
             Matrix4x4 view = ViewMatrix(Position, Rotation);
+            _renderVP = proj * view;
             float ambient = ThermalSimulation.Ambient;
 
             _cmd.Clear();
@@ -216,6 +307,8 @@ namespace FlameAndBlame.Thermal
                 if (!e.R || !e.R.enabled || !e.R.gameObject.activeInHierarchy) continue;
                 if (!GeometryUtility.TestPlanesAABB(_planes, e.R.bounds)) continue;
                 if (plane && !plane.InFront(e.R.bounds.center)) continue; // a mirror only shows what is in front of it
+                _cmd.SetGlobalFloat(TempId, ambient + e.Offset);
+                _cmd.SetGlobalFloat(EmisId, e.Emissivity);
                 for (int s = 0; s < e.Subs; s++) _cmd.DrawRenderer(e.R, surfaceMaterial, s, 0);
             }
 
@@ -226,7 +319,7 @@ namespace FlameAndBlame.Thermal
                 var b = bodies[i];
                 if (b == skip || (plane == null && b == Owner) || !GeometryUtility.TestPlanesAABB(_planes, b.GetBounds())) continue;
                 if (plane && !plane.InFront(b.GetBounds().center)) continue;
-                _cmd.SetGlobalFloat(TempId, b.Temperature);
+                float bodyT = b.Temperature;
                 _cmd.SetGlobalFloat(EmisId, b.Emissivity);
                 _cmd.SetGlobalFloat(ReflId, b.Reflectivity);
                 bool mirror = skip == null && b.Reflection && _activeMirrors.Contains(b.Reflection);
@@ -241,8 +334,10 @@ namespace FlameAndBlame.Thermal
                 {
                     var rend = rs[r];
                     if (!rend || !rend.gameObject.activeInHierarchy) continue;
+                    _cmd.SetGlobalFloat(TempId, b.RegionTemperature(r));
                     for (int s = 0; s < b.SubmeshCounts[r]; s++) _cmd.DrawRenderer(rend, surfaceMaterial, s, 0);
                 }
+                _cmd.SetGlobalFloat(TempId, bodyT);
                 if (b.proxyMesh) _cmd.DrawMesh(b.proxyMesh, b.ProxyMatrix, surfaceMaterial, 0, 0);
             }
             _cmd.SetInvertCulling(false);
@@ -272,9 +367,15 @@ namespace FlameAndBlame.Thermal
             {
                 if (!(r is MeshRenderer || r is SkinnedMeshRenderer)) continue;
                 if (r.GetComponentInParent<ThermalBody>() || r.GetComponentInParent<ThermalIgnore>()) continue;
+                if (r.GetComponent<TextMesh>()) continue; // world labels
+                // transparent meshes (window glass) are NOT see-through in LWIR: drawn as opaque glass (e≈0.85)
                 var m = r.sharedMaterial;
-                if (m && m.renderQueue >= 2500) continue; // transparent: glass panes without a body, text, decals
-                _environment.Add(new Entry { R = r, Subs = SubmeshCount(r) });
+                bool glass = m && m.renderQueue >= 2500;
+                // deterministic per object (position hash) so the image is stable frame to frame
+                Vector3 c = r.bounds.center;
+                float h = Mathf.Sin(c.x * 12.9898f + c.y * 78.233f + c.z * 37.719f) * 43758.5453f;
+                h -= Mathf.Floor(h);
+                _environment.Add(new Entry { R = r, Subs = SubmeshCount(r), Offset = glass ? 0f : (h - 0.5f) * 2f * environmentVariation, Emissivity = glass ? 0.85f : 0.95f });
             }
         }
 

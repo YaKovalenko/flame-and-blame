@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using FlameAndBlame.Gameplay;
+using FlameAndBlame.Pass;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -59,6 +60,7 @@ namespace FlameAndBlame.EditorTools
             var houseB = BuildBurningHouse(incident);
             BuildFires(incident, houseB);
             BuildBrigade(incident, houseB);
+            BuildTownFires(Group("TownFires", town));
 
             var spawn = new Vector3(houseB.center.x - 16f, 0.05f, -2.2f);
             var animCtrl = FirefighterFPSceneBuilder.BuildAnimatorController();
@@ -73,6 +75,22 @@ namespace FlameAndBlame.EditorTools
             // thermal layer: fires, firefighters, hose/extinguisher, player TIC + furniture near the fires
             ThermalSetup.Apply();
             AddHouseThermalBodies(incident);
+
+            // smoke inside the burning house, the people (and not-people) to rescue, the rescue zone
+            var zone = BuildRescue(incident, houseB, animCtrl);
+            RescueDemoBuilder.SetupPlayerSmoke(player);
+            var hoseArea = incident.GetComponentInChildren<HoseNozzle>()?.transform;
+            var search = new GameObject("SearchArea").transform;
+            search.SetParent(incident);
+            search.position = new Vector3(houseB.center.x, 1f, houseB.max.z);
+            DemoPolish.Apply(player, zone, hoseArea, search, "MISSION: BURNING TOWN");
+            AddDemoDirector(player, zone, hoseArea, search, houseB, incident);
+
+            // everything stands on what is below it (sidewalks, curbs, house floor) – no hovering, no sinking
+            Transform F(string n) => GameObject.Find(n)?.transform;
+            int snapped = SnapToGround(F("FireBrigade"), F("Equipment"), F("RescueTargets"), F("Cordon"), F("StreetProps"), F("Greenery"), F("TownFires"), F("BurnedGarden"));
+            Debug.Log($"[FirefighterProto] snapped to ground: {snapped}");
+            BakeNavMesh();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             FirefighterFPSceneBuilder.AddToBuildSettings(ScenePath);
@@ -262,8 +280,11 @@ namespace FlameAndBlame.EditorTools
             b = FirefighterFPSceneBuilder.GetBounds(house);
 
             // garage door was forced open by the brigade -> entrance for the player
-            foreach (var t in house.GetComponentsInChildren<Transform>(true).Where(t => t.name.Contains("GarageDoor")).ToList())
+            // interior doors were broken open as well (the door sets are single meshes, frame + leaf) → rooms are connected
+            foreach (var t in house.GetComponentsInChildren<Transform>(true).Where(t => t.name.Contains("GarageDoor") || t.name.Contains("DoorSet")).ToList())
                 t.gameObject.SetActive(false);
+
+            BuildRoof(incident, b);
 
             // burned garden behind it
             var veg = Group("BurnedGarden", incident);
@@ -274,6 +295,137 @@ namespace FlameAndBlame.EditorTools
                 Place(J + "Enviroment/" + burned[_rng.Next(burned.Length)] + ".prefab", p, _rng.Next(360), veg);
             }
             return b;
+        }
+
+        /// <summary>
+        /// Gable roof over the flat, built from ~2 m tiles. Every tile is a ThermalBody with a "Wall" profile, so fires
+        /// inside heat the tiles right above them: from the street the TIC shows where it burns without seeing through.
+        /// </summary>
+        static void BuildRoof(Transform incident, Bounds hb)
+        {
+            var roof = Group("Roof", incident);
+            var mat = PassShakeDemoBuilder.Mat("M_RoofTiles", new Color(0.62f, 0.22f, 0.16f));
+            var gableMat = PassShakeDemoBuilder.Mat("M_Wall_House", new Color(0.78f, 0.74f, 0.66f));
+            // build in a local frame where X is the long side (ridge direction)
+            bool longX = hb.size.x >= hb.size.z;
+            roof.SetPositionAndRotation(new Vector3(hb.center.x, hb.max.y, hb.center.z), Quaternion.Euler(0f, longX ? 0f : 90f, 0f));
+            float len = longX ? hb.size.x : hb.size.z, span = longX ? hb.size.z : hb.size.x;
+            const float pitch = 26f, over = 0.45f, thick = 0.16f;
+            float tan = Mathf.Tan(pitch * Mathf.Deg2Rad);
+            float half = span * 0.5f, rise = tan * half;
+            float slopeLen = (half + over) / Mathf.Cos(pitch * Mathf.Deg2Rad);
+            int nx = Mathf.Max(1, Mathf.RoundToInt((len + over * 2f) / 2.2f));
+            float tileX = (len + over * 2f) / nx;
+            const int ns = 3;
+            for (int side = -1; side <= 1; side += 2)
+                for (int ix = 0; ix < nx; ix++)
+                    for (int s = 0; s < ns; s++)
+                    {
+                        float d = (half + over) * (s + 0.5f) / ns;           // horizontal distance from the ridge
+                        var t = PassShakeDemoBuilder.Box($"RoofTile_{(side < 0 ? "A" : "B")}{ix}_{s}", Vector3.zero,
+                            new Vector3(tileX + 0.02f, thick, slopeLen / ns + 0.03f), mat, roof);
+                        t.transform.localPosition = new Vector3(-len * 0.5f - over + tileX * (ix + 0.5f), rise - tan * d + thick * 0.5f, side * d);
+                        t.transform.localRotation = Quaternion.Euler(side * pitch, 0f, 0f);
+                        t.isStatic = false;
+                        ThermalSetup.AddBody(t, ThermalSetup.Roof, 20f);
+                    }
+            // gable ends: triangular prisms closing the attic
+            var tri = GableMesh(span, rise, 0.2f);
+            foreach (float gx in new[] { -len * 0.5f, len * 0.5f })
+            {
+                var g = new GameObject("Gable");
+                g.transform.SetParent(roof, false);
+                g.transform.localPosition = new Vector3(gx, 0f, 0f);
+                g.AddComponent<MeshFilter>().sharedMesh = tri;
+                g.AddComponent<MeshRenderer>().sharedMaterial = gableMat;
+                g.AddComponent<MeshCollider>().sharedMesh = tri;
+            }
+            var ridge = PassShakeDemoBuilder.Box("Ridge", Vector3.zero, new Vector3(len + over * 2f, 0.18f, 0.32f), mat, roof);
+            ridge.transform.localPosition = new Vector3(0f, rise + 0.12f, 0f);
+            ridge.transform.localRotation = Quaternion.identity;
+            var chimney = Place(P + "Prop_Chimney_02.prefab", Vector3.zero, 0f, roof);
+            chimney.transform.localPosition = new Vector3(-len * 0.25f, rise * 0.5f, half * 0.45f);
+        }
+
+        /// Triangle (base = span, height = rise) in the local YZ plane, extruded along X by 'depth'.
+        static Mesh GableMesh(float span, float rise, float depth)
+        {
+            const string path = "Assets/Thermal/GableMesh.asset";
+            var m = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (m) AssetDatabase.DeleteAsset(path);
+            float h = span * 0.5f, x = depth * 0.5f;
+            var v = new[]
+            {
+                new Vector3(-x, 0, -h), new Vector3(-x, 0, h), new Vector3(-x, rise, 0),
+                new Vector3(x, 0, -h), new Vector3(x, 0, h), new Vector3(x, rise, 0),
+            };
+            m = new Mesh { name = "Gable" };
+            m.vertices = v;
+            m.triangles = new[] { 0, 2, 1, 3, 4, 5, 0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 2, 0, 3, 2, 3, 5 };
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            AssetDatabase.CreateAsset(m, path);
+            return m;
+        }
+
+        /// <summary>
+        /// NavMesh for the AI teammate (walls, furniture, roads). Characters and loose props are excluded so they don't punch holes.
+        /// </summary>
+        static void BakeNavMesh()
+        {
+            var off = new System.Collections.Generic.List<GameObject>();
+            foreach (var rb in Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None))
+                if (!rb.isKinematic && rb.gameObject.activeSelf) { rb.gameObject.SetActive(false); off.Add(rb.gameObject); }
+            foreach (var cc in Object.FindObjectsByType<CharacterController>(FindObjectsSortMode.None))
+                if (cc.gameObject.activeSelf) { cc.gameObject.SetActive(false); off.Add(cc.gameObject); }
+
+            var go = new GameObject("NavMesh");
+            var s = go.AddComponent<Unity.AI.Navigation.NavMeshSurface>();
+            s.collectObjects = Unity.AI.Navigation.CollectObjects.All;
+            s.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.PhysicsColliders;
+            s.layerMask = ~0;
+            s.overrideVoxelSize = true; s.voxelSize = 0.1f;
+            s.BuildNavMesh();
+            const string path = "Assets/Scenes/FirefighterPrototype_NavMesh.asset";
+            AssetDatabase.DeleteAsset(path);
+            if (s.navMeshData) { AssetDatabase.CreateAsset(s.navMeshData, path); }
+
+            foreach (var g in off) g.SetActive(true);
+            Debug.Log("[FirefighterProto] navmesh baked: " + (s.navMeshData ? "ok" : "FAILED"));
+        }
+
+        /// <summary>
+        /// Puts every direct child of the given groups on the surface below it (lowest renderer point on the hit),
+        /// ignoring its own colliders. Fixes props hovering above or sinking into sidewalks, curbs and floors.
+        /// </summary>
+        public static int SnapToGround(params Transform[] groups)
+        {
+            int moved = 0;
+            Physics.SyncTransforms();
+            foreach (var g in groups)
+            {
+                if (!g) continue;
+                foreach (Transform t in g)
+                {
+                    var rs = t.GetComponentsInChildren<Renderer>();
+                    if (rs.Length == 0 || t.GetComponent<FireSource>() || t.GetComponent<LineRenderer>()) continue;
+                    // only real objects: prefab instances, physics bodies or meshes – never organisational sub-groups
+                    if (!PrefabUtility.IsAnyPrefabInstanceRoot(t.gameObject) && !t.GetComponent<Rigidbody>() && !t.GetComponent<Renderer>()) continue;
+                    var b = FirefighterFPSceneBuilder.GetBounds(t.gameObject);
+                    var own = t.GetComponentsInChildren<Collider>();
+                    foreach (var c in own) c.enabled = false;
+                    Physics.SyncTransforms();
+                    var origin = new Vector3(b.center.x, b.max.y + 0.5f, b.center.z);
+                    if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, b.size.y + 6f, ~0, QueryTriggerInteraction.Ignore))
+                    {
+                        float dy = hit.point.y + 0.01f - b.min.y;
+                        if (Mathf.Abs(dy) > 0.015f && Mathf.Abs(dy) < 3f) { t.position += Vector3.up * dy; moved++; }
+                    }
+                    foreach (var c in own) c.enabled = true;
+                }
+            }
+            Physics.SyncTransforms();
+            return moved;
         }
 
         static void BuildFires(Transform incident, Bounds hb)
@@ -328,6 +480,127 @@ namespace FlameAndBlame.EditorTools
                     bool jucho = Mathf.RoundToInt(z * 10) % 2 == 0;
                     Place(jucho ? J + "Equipment/TrafficCone.prefab" : P + "Prop_RoadCone_01.prefab", new Vector3(x, 0, z), 0, cordon);
                 }
+        }
+
+        /// Fires spread around town: shop fronts, a bin, the park, a motel, a car-park dumpster – each with a smoke column.
+        static void BuildTownFires(Transform r)
+        {
+            float front = StreetHalf + Setback + 0.6f;
+            var spots = new[]
+            {
+                new Vector3(-40f, 0f, front), new Vector3(-18f, 0f, front), new Vector3(48f, 0f, front),     // shop fronts (north)
+                new Vector3(-55f, 0f, -front), new Vector3(-28f, 0f, -front),                                 // house fronts (south)
+                new Vector3(-StreetHalf - Setback - 0.8f, 0f, 30f), new Vector3(StreetHalf + Setback + 0.8f, 0f, 42f), // side street
+            };
+            foreach (var p in spots)
+            {
+                AddFire(Vfx + "VFX_Fire.prefab", p, r, 120f);
+                BigFlames(r.GetChild(r.childCount - 1), 2.6f);
+                Place(Vfx + "VFX_BlackSmoke.prefab", p + Vector3.up * 2.5f, 0f, r);
+            }
+            // burning bins and park trees
+            foreach (var x in new[] { -62f, 25f })
+            {
+                var bin = new Vector3(x, 0f, -4.5f);
+                Place(P + "Prop_CTPTrashCan_02.prefab", bin, 0f, r);
+                AddFire(Vfx + "VFX_Fire.prefab", bin + Vector3.up * 0.4f, r, 60f);
+            }
+            foreach (var p in new[] { new Vector3(-35f, 0f, -26f), new Vector3(52f, 0f, 24f) })
+            {
+                Place(J + "Enviroment/Tree2burned.prefab", p, 0f, r);
+                AddFire(Vfx + "VFX_GroundFire_Circle.prefab", p, r, 80f);
+                Place(Vfx + "VFX_Smoke.prefab", p + Vector3.up * 3f, 0f, r);
+            }
+        }
+
+        /// Guided 5-minute demo: title cards + stages driven by real game events.
+        static void AddDemoDirector(GameObject player, RescueZone zone, Transform hose, Transform search, Bounds hb, Transform incident)
+        {
+            var buddyGo = GameObject.Find("Firefighter_Buddy_AI");
+            var buddy = buddyGo ? buddyGo.GetComponent<PassController>() : null;
+            if (buddy)
+            {
+                // the director raises the buddy's alarm at its stage instead of beeping from second one
+                var so = new SerializedObject(buddy);
+                so.FindProperty("startInAlarm").boolValue = false;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            // look-at point on the roof, right above a fire inside the house
+            var roofSpot = new GameObject("Demo_RoofSpot").transform;
+            roofSpot.SetParent(incident);
+            // the fire closest to the street, so its hot roof patch is on the slope you see from the road
+            Vector3 above = hb.center; float bestZ = float.MinValue;
+            foreach (var f in incident.GetComponentsInChildren<FireSource>(true))
+                if (hb.Contains(f.transform.position + Vector3.up) && f.transform.position.z > bestZ) { bestZ = f.transform.position.z; above = f.transform.position; }
+            roofSpot.position = new Vector3(above.x, hb.max.y + 1.2f, above.z);
+            var d = new GameObject("DemoDirector").AddComponent<DemoDirector>();
+            d.Configure(player, buddy, zone, roofSpot, hose, search);
+        }
+
+        /// Enlarges only the flame visuals (FireSource scales the root itself while being extinguished).
+        static void BigFlames(Transform fireRoot, float k)
+        {
+            foreach (Transform c in fireRoot) if (c.GetComponent<ParticleSystem>() || c.GetComponentInChildren<ParticleSystem>()) c.localScale *= k;
+            var l = fireRoot.GetComponentInChildren<Light>(); if (l) { l.range *= 1.8f; l.intensity *= 1.6f; }
+            var trig = fireRoot.GetComponent<SphereCollider>(); if (trig) { trig.radius *= 1.6f; trig.center *= 1.6f; }
+        }
+
+        /// Smoke volume for the house, civilian + false targets on free floor spots inside, rescue zone by the trucks.
+        static RescueZone BuildRescue(Transform incident, Bounds hb, UnityEditor.Animations.AnimatorController ctrl)
+        {
+            // smoke: the flat is one volume; the forced-open garage is the opening to the outside
+            var sim = new GameObject("SmokeSimulation").AddComponent<FlameAndBlame.Smoke.SmokeSimulation>();
+            sim.transform.SetParent(incident);
+            var roomGo = new GameObject("Smoke_BurningHouse");
+            roomGo.transform.SetParent(incident);
+            roomGo.transform.position = new Vector3(hb.center.x, 1.5f, hb.center.z);
+            var room = roomGo.AddComponent<FlameAndBlame.Smoke.SmokeRoom>();
+            room.size = new Vector3(hb.size.x - 0.4f, 3f, hb.size.z - 0.4f);
+            room.smoke = 0.9f;
+            roomGo.AddComponent<FlameAndBlame.Smoke.SmokeRoomVisual>().Configure(RescueDemoBuilder.SmokeMaterial());
+            var opening = new GameObject("Smoke_GarageOpening").AddComponent<FlameAndBlame.Smoke.SmokeOpening>();
+            opening.transform.SetParent(incident);
+            opening.transform.position = new Vector3(hb.center.x, 1.2f, hb.max.z);
+            opening.roomA = room; opening.area = 3f; opening.fixedOpenFraction = 0.6f;
+            foreach (var f in incident.GetComponentsInChildren<FireSource>(true))
+                if (hb.Contains(f.transform.position + Vector3.up) && !f.GetComponent<FlameAndBlame.Smoke.SmokeEmitter>())
+                    f.gameObject.AddComponent<FlameAndBlame.Smoke.SmokeEmitter>().rate = 5f;
+
+            // free floor spots inside the house, away from fires, sorted from deepest (far from the street) to nearest
+            Physics.SyncTransforms();
+            var fires = incident.GetComponentsInChildren<FireSource>(true);
+            var spots = new System.Collections.Generic.List<Vector3>();
+            for (float x = hb.min.x + 1f; x < hb.max.x - 1f; x += 1.1f)
+                for (float z = hb.min.z + 1f; z < hb.max.z - 1f; z += 1.1f)
+                {
+                    if (!Physics.Raycast(new Vector3(x, 2.6f, z), Vector3.down, out RaycastHit hit, 3f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    if (hit.normal.y < 0.9f || hit.point.y > 0.5f) continue;
+                    var p = hit.point;
+                    if (Physics.CheckCapsule(p + Vector3.up * 0.35f, p + Vector3.up * 1.6f, 0.32f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    bool nearFire = false;
+                    foreach (var f in fires) if ((f.transform.position - p).sqrMagnitude < 2.5f * 2.5f) { nearFire = true; break; }
+                    if (!nearFire) spots.Add(p);
+                }
+            spots.Sort((a, b) => a.z.CompareTo(b.z)); // smaller z = deeper inside (street is +z)
+            var people = Group("RescueTargets", incident);
+            Vector3 Pick(int i) => spots.Count > 0 ? spots[Mathf.Clamp(i, 0, spots.Count - 1)] : hb.center;
+            RescueDemoBuilder.Person(people, "Civilian", Pick(0), 0f, ctrl, true, 34f, 34f, RescueTarget.Kind.Civilian, "CIVILIAN");
+            RescueDemoBuilder.Person(people, "Mannequin", Pick(spots.Count / 2), 180f, null, false, 33f, 33f, RescueTarget.Kind.Mannequin, "MANNEQUIN");
+            var teddy = PassShakeDemoBuilder.Grab(Lpi + "18_Kids/SM_LPI_Kids_Teddy_01.prefab", Pick(spots.Count * 3 / 4) + Vector3.up * 0.01f, 0.6f, people, "Teddy");
+            ThermalSetup.AddBody(teddy, ThermalSetup.Fabric, 37f, internalTemp: 36f);
+            var rt = teddy.AddComponent<RescueTarget>(); rt.kind = RescueTarget.Kind.Toy; rt.deliveryName = "TEDDY BEAR";
+            Debug.Log($"[FirefighterProto] rescue spots found: {spots.Count}");
+
+            // rescue zone on the street next to the crew van
+            var zoneVis = PassShakeDemoBuilder.Box("RescueZone", new Vector3(hb.min.x - 12f, 0.06f, -2.4f), new Vector3(4f, 0.04f, 4f),
+                PassShakeDemoBuilder.Mat("M_RescueZone", new Color(0.2f, 0.75f, 0.3f)), incident);
+            Object.DestroyImmediate(zoneVis.GetComponent<Collider>());
+            var trig = new GameObject("RescueZoneTrigger");
+            trig.transform.SetParent(incident);
+            trig.transform.position = zoneVis.transform.position + Vector3.up;
+            trig.AddComponent<BoxCollider>().size = new Vector3(4f, 2f, 4f);
+            PassShakeDemoBuilder.Label("RESCUE ZONE", zoneVis.transform.position + new Vector3(0f, 2.2f, 2.1f), incident);
+            return trig.AddComponent<RescueZone>();
         }
 
         /// Furniture and wall pieces of the burning house that are close enough to a fire to heat up get a ThermalBody.

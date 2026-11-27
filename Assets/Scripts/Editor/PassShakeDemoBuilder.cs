@@ -140,6 +140,14 @@ namespace FlameAndBlame.EditorTools
             var cc = root.AddComponent<CharacterController>();
             cc.height = 1.8f; cc.radius = 0.3f; cc.center = new Vector3(0, 0.93f, 0);
             SetupFirefighter(root, JuchoChar + "FirefighterOrange.prefab", controller, isPlayer: false, label: "BUDDY");
+            // its own extinguisher, right next to it – the AI fetches it and fights fires with the same spray system
+            var ext = Grab("Assets/Assets/LowPolyInteriorsFree/Prefabs/20_Utility/SM_LPI_Util_Extinguisher_01.prefab",
+                pos + root.transform.right * 0.7f + Vector3.up * 0.01f, 8f, null, "Extinguisher_Buddy");
+            AddExtinguisherSpray(ext);
+            root.GetComponent<FirefighterBuddyAI>().SetTool(ext.GetComponent<Grabbable>());
+            var sensor = new SerializedObject(root.GetComponent<PassTriggerSensor>());
+            sensor.FindProperty("inactivityTime").floatValue = 45f; // spraying still for too long → PASS goes off (funny, not constant)
+            sensor.ApplyModifiedPropertiesWithoutUndo();
             return root;
         }
 
@@ -159,6 +167,13 @@ namespace FlameAndBlame.EditorTools
             var animator = model.GetComponentInChildren<Animator>();
             if (!animator) animator = model.AddComponent<Animator>();
             animator.runtimeAnimatorController = controller;
+            if (!animator.avatar || !animator.avatar.isHuman)
+            {
+                // humanoid avatar from the source FBX, so Mixamo clips retarget onto the Jucho rig
+                var fbx = PrefabUtility.GetCorrespondingObjectFromOriginalSource(AssetDatabase.LoadAssetAtPath<GameObject>(modelPath));
+                var av = fbx ? AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(fbx)).OfType<Avatar>().FirstOrDefault() : null;
+                if (av) animator.avatar = av;
+            }
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             var driver = root.AddComponent<FirefighterAnimatorDriver>();
@@ -186,6 +201,9 @@ namespace FlameAndBlame.EditorTools
             var buddy = root.AddComponent<BuddyShakeInteraction>();
             buddy.Configure(motor);
             root.AddComponent<PassTriggerSensor>().Configure(pass, inactivity: !isPlayer);
+            root.AddComponent<ArmReach>().Configure(holder, buddy, Bone("upper_arm.L"), Bone("forearm.L"), Bone("hand.L"), Bone("upper_arm.R"), Bone("forearm.R"), Bone("hand.R"));
+            root.AddComponent<FlameAndBlame.Gameplay.ShakeFX>();
+            root.AddComponent<FlameAndBlame.Gameplay.PassAlarmIcon>();
 
             // feedback: device on the chest strap + light + audio
             var device = GameObject.CreatePrimitive(PrimitiveType.Sphere);

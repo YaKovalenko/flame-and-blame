@@ -16,7 +16,7 @@ namespace FlameAndBlame.Gameplay
             if (!IsBurning) return;
             health = Mathf.Max(0f, health - amount);
             float k = health / maxHealth;
-            transform.localScale = Vector3.one * Mathf.Lerp(0.3f, 1f, k);
+            transform.localScale = Vector3.one * Mathf.Lerp(0.6f, 1f, k); // shrinks, but stays hittable
             if (k > 0f) return;
             foreach (var ps in GetComponentsInChildren<ParticleSystem>())
                 ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);

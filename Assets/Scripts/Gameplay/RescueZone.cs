@@ -29,6 +29,7 @@ namespace FlameAndBlame.Gameplay
             t.Delivered = true;
             Delivered?.Invoke(t);
 
+            Fx.Burst(t.kind == RescueTarget.Kind.Civilian ? FxType.Confetti : FxType.Puff, transform.position, Vector3.up, t.kind == RescueTarget.Kind.Civilian ? 120 : 15);
             if (t.kind == RescueTarget.Kind.Civilian)
             {
                 Completed = true;
@@ -51,7 +52,6 @@ namespace FlameAndBlame.Gameplay
                 _big = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
                 _small = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.white } };
             }
-            GUI.Label(new Rect(Screen.width * 0.5f - 300, 8, 600, 22), Completed ? "✔ " + objective : "OBJECTIVE: " + objective, _small);
             if (_message != null && Time.time < _messageUntil)
             {
                 _big.normal.textColor = Completed ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.85f, 0.3f);

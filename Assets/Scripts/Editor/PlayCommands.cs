@@ -16,8 +16,14 @@ namespace FlameAndBlame.EditorTools
                 case "shake": Pass(a[0]).TryShake(a[1] == "L" ? ShakeSide.Left : ShakeSide.Right); break;
                 case "trigger": Pass(a[0]).TriggerAlarm(); break;
                 case "off": Go(a[0]).SetActive(false); break;
+                case "humanoid": Humanoid(arg, log); break;
                 case "tpbody": { var rb = Go(a[0]).GetComponent<Rigidbody>(); var p = new Vector3(F(a[1]), F(a[2]), F(a[3])); rb.position = p; rb.transform.position = p; rb.linearVelocity = Vector3.zero; break; }
                 case "keys": Keys(a[0], F(a[1])); break;
+                case "selftest": Object.FindFirstObjectByType<FlameAndBlame.Thermal.ThermalSelfTest>().StartTest(); break;
+                case "selfreport": log.AppendLine(Object.FindFirstObjectByType<FlameAndBlame.Thermal.ThermalSelfTest>().LastReport); break;
+                case "smokeclear": FlameAndBlame.Smoke.SmokeSimulation.Active.ClearAll(); break;
+                case "shaderglobals": log.AppendLine($"count={Shader.GetGlobalInt("_SmokeBoxCount")} gas={Shader.GetGlobalFloat("_SmokeGasTemp")} d0={Shader.GetGlobalVectorArray("_SmokeBoxDensity")?[0]} min0={Shader.GetGlobalVectorArray("_SmokeBoxMin")?[0]} max0={Shader.GetGlobalVectorArray("_SmokeBoxMax")?[0]}"); break;
+                case "demonext": { var dd = Object.FindFirstObjectByType<FlameAndBlame.Gameplay.DemoDirector>(); typeof(FlameAndBlame.Gameplay.DemoDirector).GetMethod("Next", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(dd, null); break; }
                 case "thermshot": ThermShot(a[0], log); break;
                 case "interact": Go(a[0]).GetComponent<FlameAndBlame.Smoke.IInteractable>().Interact(null); break;
                 case "smoke":
@@ -52,6 +58,7 @@ namespace FlameAndBlame.EditorTools
                     break;
                 }
                 case "state":
+                    foreach (var ai in Object.FindObjectsByType<FlameAndBlame.Pass.FirefighterBuddyAI>(FindObjectsSortMode.None)) log.AppendLine($"AI {ai.name}: {ai.CurrentTask}");
                     log.AppendLine($"time={Time.time:0.00} frame={Time.frameCount} paused={UnityEditor.EditorApplication.isPaused} bg={Application.runInBackground}");
                 {
                     foreach (var p in Object.FindObjectsByType<PassController>(FindObjectsSortMode.None))
@@ -152,6 +159,27 @@ namespace FlameAndBlame.EditorTools
                 }
             }
             log.AppendLine($"equipped={c.Equipped}");
+        }
+
+        // humanoid <assetPath>[|loop] : switch a model/clip FBX to Humanoid and report the avatar
+        static void Humanoid(string arg, StringBuilder log)
+        {
+            var parts = arg.Split('|');
+            var path = parts[0];
+            var imp = (UnityEditor.ModelImporter)UnityEditor.AssetImporter.GetAtPath(path);
+            imp.animationType = UnityEditor.ModelImporterAnimationType.Human;
+            imp.avatarSetup = UnityEditor.ModelImporterAvatarSetup.CreateFromThisModel;
+            if (parts.Length > 1 && parts[1] == "loop")
+            {
+                var clips = imp.defaultClipAnimations;
+                foreach (var c in clips) { c.name = System.IO.Path.GetFileNameWithoutExtension(path); c.loopTime = true; c.lockRootRotation = true; c.lockRootHeightY = true; c.lockRootPositionXZ = true; c.keepOriginalOrientation = true; c.keepOriginalPositionY = true; }
+                imp.clipAnimations = clips;
+            }
+            imp.SaveAndReimport();
+            var av = System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<Avatar>(UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path)));
+            log.AppendLine($"{path}: avatar={(av ? av.name : "none")} valid={(av && av.isValid)} human={(av && av.isHuman)}");
+            foreach (var c in System.Linq.Enumerable.OfType<AnimationClip>(UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path)))
+                if (!c.name.StartsWith("__preview")) log.AppendLine($"  clip {c.name} len={c.length:0.0}s human={c.humanMotion}");
         }
 
         static float F(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);

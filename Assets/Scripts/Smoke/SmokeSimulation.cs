@@ -21,7 +21,7 @@ namespace FlameAndBlame.Smoke
         [Tooltip("Visible-light extinction of combustion smoke.")]
         public float smokeVisible = 0.9f;
         [Tooltip("Long-wave IR attenuation of combustion smoke (thermal cameras see much further).")]
-        public float smokeInfrared = 0.06f;
+        public float smokeInfrared = 0.025f;
         [Tooltip("Visible-light extinction of steam.")]
         public float steamVisible = 1.2f;
         [Tooltip("IR attenuation of steam (water droplets hurt LWIR more than soot).")]

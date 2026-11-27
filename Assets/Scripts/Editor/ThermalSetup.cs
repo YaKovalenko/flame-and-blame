@@ -34,15 +34,22 @@ namespace FlameAndBlame.EditorTools
         public static ThermalMaterialProfile Default => Profile("Default", 0.95f, 1.5f, 0.04f);
         public static ThermalMaterialProfile Storage => Profile("DenseStorage", 0.95f, 4f, 0.03f);          // crates/canisters keep heat
         public static ThermalMaterialProfile PaintedMetal => Profile("PaintedMetal", 0.9f, 2f, 0.05f);      // radiator
-        public static ThermalMaterialProfile PolishedMetal => Profile("PolishedMetal", 0.12f, 2f, 0.05f, reflectivity: 0.85f);
-        public static ThermalMaterialProfile Glass => Profile("Glass", 0.45f, 1.5f, 0.04f, reflectivity: 0.55f);
+        // Gameplay presets, physically inspired (typical LWIR emissivities), NOT exact measurements:
+        public static ThermalMaterialProfile MattePaint => Profile("MattePaint", 0.94f, 1.5f, 0.04f);
+        public static ThermalMaterialProfile Wood => Profile("Wood", 0.90f, 2f, 0.03f, conductivity: 0.6f);
+        public static ThermalMaterialProfile Concrete => Profile("Concrete", 0.93f, 5f, 0.012f, conductivity: 0.5f);
+        public static ThermalMaterialProfile WetSurface => Profile("WetSurface", 0.96f, 2f, 0.08f, wetBonus: 2f);
+        public static ThermalMaterialProfile PolishedMetal => Profile("PolishedMetal", 0.08f, 2f, 0.05f, reflectivity: 0.92f);
+        // window glass: opaque in LWIR, ~0.8 emissive, specular – reflections get stronger at grazing angles
+        public static ThermalMaterialProfile Glass => Profile("Glass", 0.80f, 1.5f, 0.04f, reflectivity: 0.20f);
         public static ThermalMaterialProfile Insulation => Profile("Insulation", 0.95f, 3f, 0.02f, conductivity: 0.35f);
         public static ThermalMaterialProfile Wall => Profile("Wall", 0.95f, 4f, 0.015f, conductivity: 0.3f);
+        public static ThermalMaterialProfile Roof => Profile("Roof", 0.95f, 1.6f, 0.02f, conductivity: 2.2f);    // thin roof skin over a fire: shows hot patches
         public static ThermalMaterialProfile Gear => Profile("TurnoutGear", 0.95f, 1.2f, 0.15f, wetBonus: 1.5f, waterCooling: 25f);
         public static ThermalMaterialProfile Fabric => Profile("Fabric", 0.95f, 1.2f, 0.05f);
         public static ThermalMaterialProfile FireCore => Profile("FireCore", 1f, 3f, 0.02f, waterCooling: 30f);
 
-        static Material SurfaceMaterial()
+        public static Material SurfaceMaterial()
         {
             System.IO.Directory.CreateDirectory(Dir);
             const string path = Dir + "M_ThermalSurface.mat";
@@ -90,7 +97,7 @@ namespace FlameAndBlame.EditorTools
                 AddFireThermal(fire);
 
             foreach (var pass in Object.FindObjectsByType<PassController>(FindObjectsSortMode.None))
-                if (!pass.GetComponent<ThermalBody>()) AddBody(pass.gameObject, Gear, 31f, internalTemp: 31f);
+                if (!pass.GetComponent<ThermalBody>()) AutoRegions(AddBody(pass.gameObject, Gear, 31f, internalTemp: 31f));
 
             foreach (var nozzle in Object.FindObjectsByType<HoseNozzle>(FindObjectsSortMode.None))
             {
@@ -113,6 +120,22 @@ namespace FlameAndBlame.EditorTools
             b.SetTemperature(temperature);
             b.internalTemperature = internalTemp;
             return b;
+        }
+
+        /// Humanoid surface regions from renderer/bone names: exposed face & hands warmer, helmet and SCBA cylinder colder,
+        /// clothing/gear at the body value. Fills body.renderers explicitly so the offsets line up.
+        public static void AutoRegions(ThermalBody b)
+        {
+            var rs = b.GetComponentsInChildren<Renderer>(true).Where(r => (r is MeshRenderer || r is SkinnedMeshRenderer) && !r.GetComponentInParent<ThermalIgnore>()).ToArray();
+            b.renderers = rs;
+            b.regionOffsets = new float[rs.Length];
+            for (int i = 0; i < rs.Length; i++)
+            {
+                string n = rs[i].name.ToLowerInvariant();
+                b.regionOffsets[i] = n.Contains("helmet") ? -5f : n.Contains("tank") || n.Contains("cylinder") || n.Contains("bottle") ? -7f
+                    : n.Contains("head") || n.Contains("face") || n.Contains("hand") || n.Contains("skin") ? 3f
+                    : n.Contains("leg") || n.Contains("pant") || n.Contains("boot") ? -1.5f : 0f;
+            }
         }
 
         public static void AddFireThermal(FireSource fire)

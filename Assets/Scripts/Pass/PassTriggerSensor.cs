@@ -55,11 +55,11 @@ namespace FlameAndBlame.Pass
             {
                 v.y = 0f;
                 _stillTime = v.magnitude < motionThreshold && !pass.IsActive ? _stillTime + Time.deltaTime : 0f;
-                if (_stillTime >= inactivityTime) { _stillTime = 0f; pass.AutoTrigger(false); }
+                if (_stillTime >= inactivityTime) { _stillTime = 0f; Debug.Log($"[PASS trigger] {name}: inactivity"); pass.AutoTrigger(false); }
             }
 
             bool grounded = _cc.isGrounded;
-            if (fallEnabled && grounded && !_wasGrounded && -_prevVy >= fallSpeed) pass.AutoTrigger(true);
+            if (fallEnabled && grounded && !_wasGrounded && -_prevVy >= fallSpeed) { Debug.Log($"[PASS trigger] {name}: hard landing {-_prevVy:0.0} m/s"); pass.AutoTrigger(true); }
             _wasGrounded = grounded;
             _prevVy = _cc.velocity.y;
         }
@@ -70,7 +70,7 @@ namespace FlameAndBlame.Pass
             float into = Vector3.Dot(_cc.velocity, -hit.normal);
             if (into < impactSpeed) return;
             _impactBlockUntil = Time.time + 1f;
-            pass.AutoTrigger(false);
+            Debug.Log($"[PASS trigger] {name}: impact {into:0.0} m/s into {hit.collider.name}"); pass.AutoTrigger(false);
         }
 
         void CreateHitTrigger()
@@ -92,8 +92,10 @@ namespace FlameAndBlame.Pass
             var rb = other.attachedRigidbody;
             if (!rb || rb.isKinematic || rb.transform.IsChildOf(transform)) return;
             if (_holder && _holder.Held && _holder.Held.Body == rb) return;
-            Vector3 rel = rb.linearVelocity - _cc.velocity;
-            if (rel.magnitude * rb.mass >= hitMomentum) pass.AutoTrigger(false);
+            // only what flies AT us counts – walking into a standing object is not a hit
+            Vector3 toMe = (transform.position + Vector3.up - rb.worldCenterOfMass).normalized;
+            float incoming = Mathf.Max(0f, Vector3.Dot(rb.linearVelocity, toMe));
+            if (incoming * rb.mass >= hitMomentum) { Debug.Log($"[PASS trigger] {name}: hit by {rb.name} ({incoming * rb.mass:0} kg·m/s)"); pass.AutoTrigger(false); }
         }
 
         public void Configure(PassController p, bool inactivity)

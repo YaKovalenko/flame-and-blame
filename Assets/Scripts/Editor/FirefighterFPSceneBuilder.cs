@@ -206,9 +206,90 @@ namespace FlameAndBlame.EditorTools
             if (run) tree.AddChild(run, 4f);   // FirstPersonController.MoveSpeed
             if (sprint) tree.AddChild(sprint, 6f); // FirstPersonController.SprintSpeed
             controller.layers[0].stateMachine.defaultState = state;
+            AddMixamoLayers(controller);
 
             AssetDatabase.SaveAssets();
             return controller;
+        }
+
+        /// <summary>
+        /// Optional Mixamo layers. Drop Humanoid FBX clips into Assets/Animations/Mixamo/ (names matter):
+        ///   *carry* / *holding*  → "Carry" upper-body layer (needs Assets/Animations/Mixamo/UpperBody.mask)
+        ///   *dance*              → "Dance" full-body override, weight driven by shake intensity (random clip per shake burst)
+        ///   *terrified* / *panic*→ "Alarm" state on the Dance layer when PASS is beeping and nobody shakes
+        /// Works only once the firefighter model is imported as Humanoid (see the setup notes).
+        /// </summary>
+        static void AddMixamoLayers(AnimatorController controller)
+        {
+            const string dir = "Assets/Animations/Mixamo";
+            if (!AssetDatabase.IsValidFolder(dir)) return;
+            var clips = AssetDatabase.FindAssets("t:AnimationClip", new[] { dir })
+                .SelectMany(g => AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(g)).OfType<AnimationClip>())
+                .Where(c => !c.name.StartsWith("__preview__")).Distinct().ToArray();
+            if (clips.Length == 0) return;
+            AnimationClip Pick(params string[] keys) => clips.FirstOrDefault(c => keys.Any(k => c.name.ToLower().Contains(k)));
+            var carry = Pick("carry", "holding");
+            var dances = clips.Where(c => c.name.ToLower().Contains("dance")).ToArray();
+            var panic = Pick("terrified", "panic", "scared");
+            var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(dir + "/UpperBody.mask");
+            if (!mask)
+            {
+                // arms + head only: legs keep walking, spine keeps the procedural shake
+                mask = new AvatarMask();
+                for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++)
+                {
+                    var part = (AvatarMaskBodyPart)i;
+                    bool on = part == AvatarMaskBodyPart.Head || part == AvatarMaskBodyPart.LeftArm || part == AvatarMaskBodyPart.RightArm
+                              || part == AvatarMaskBodyPart.LeftFingers || part == AvatarMaskBodyPart.RightFingers;
+                    mask.SetHumanoidBodyPartActive(part, on);
+                }
+                AssetDatabase.CreateAsset(mask, dir + "/UpperBody.mask");
+            }
+
+            if (carry)
+            {
+                controller.AddParameter("Carrying", AnimatorControllerParameterType.Bool);
+                controller.AddLayer("Carry");
+                var layers = controller.layers;
+                var l = layers[layers.Length - 1];
+                l.defaultWeight = 1f; l.avatarMask = mask;
+                var empty = l.stateMachine.AddState("Empty");
+                var hold = l.stateMachine.AddState("Hold"); hold.motion = carry;
+                var t1 = empty.AddTransition(hold); t1.AddCondition(AnimatorConditionMode.If, 0, "Carrying"); t1.duration = 0.15f; t1.hasExitTime = false;
+                var t2 = hold.AddTransition(empty); t2.AddCondition(AnimatorConditionMode.IfNot, 0, "Carrying"); t2.duration = 0.2f; t2.hasExitTime = false;
+                controller.layers = layers;
+            }
+            if (dances.Length > 0 || panic)
+            {
+                controller.AddParameter("Shake", AnimatorControllerParameterType.Float);
+                controller.AddParameter("Alarm", AnimatorControllerParameterType.Bool);
+                controller.AddParameter("DanceIndex", AnimatorControllerParameterType.Int);
+                controller.AddParameter(new AnimatorControllerParameter { name = "DanceCount", type = AnimatorControllerParameterType.Int, defaultInt = dances.Length });
+                controller.AddLayer("Dance");
+                var layers = controller.layers;
+                var l = layers[layers.Length - 1];
+                l.defaultWeight = 0f; // driven by FirefighterAnimatorDriver
+                var sm = l.stateMachine;
+                var idle = sm.AddState("Idle");
+                if (panic)
+                {
+                    var p = sm.AddState("Panic"); p.motion = panic;
+                    var a = idle.AddTransition(p); a.AddCondition(AnimatorConditionMode.If, 0, "Alarm"); a.hasExitTime = false;
+                    var b = p.AddTransition(idle); b.AddCondition(AnimatorConditionMode.IfNot, 0, "Alarm"); b.hasExitTime = false;
+                }
+                for (int di = 0; di < dances.Length; di++)
+                {
+                    var d = dances[di];
+                    var s = sm.AddState(d.name); s.motion = d;
+                    var any = sm.AddAnyStateTransition(s);
+                    any.AddCondition(AnimatorConditionMode.Greater, 0.5f, "Shake");
+                    any.AddCondition(AnimatorConditionMode.Equals, di, "DanceIndex");
+                    any.canTransitionToSelf = false; any.duration = 0.1f; any.hasExitTime = false;
+                    var back = s.AddTransition(idle); back.AddCondition(AnimatorConditionMode.Less, 0.1f, "Shake"); back.duration = 0.25f; back.hasExitTime = false;
+                }
+                controller.layers = layers;
+            }
+            Debug.Log($"[FirefighterFP] Mixamo layers: carry={(carry ? carry.name : "-")} dances={dances.Length} panic={(panic ? panic.name : "-")}");
         }
 
         public static void AddToBuildSettings(string path)

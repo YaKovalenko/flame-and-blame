@@ -16,6 +16,12 @@ namespace FlameAndBlame.Smoke
         [SerializeField] float torchOnAbove = 0.1f;
         [SerializeField] Color smokeFog = new Color(0.33f, 0.32f, 0.31f);
         [SerializeField] Color steamFog = new Color(0.85f, 0.87f, 0.9f);
+        [Tooltip("Metres over which smoke fades in when entering a room.")]
+        [SerializeField] float edgeSoftness = 1.25f;
+        [Tooltip("How fast the view adapts (1/s). Lower = softer.")]
+        [SerializeField] float fadeSpeed = 1.2f;
+        [Tooltip("Cap on the fog density so something is always visible within a few metres.")]
+        [SerializeField] float maxFogDensity = 0.45f;
 
         bool _savedFog;
         FogMode _mode;
@@ -43,13 +49,28 @@ namespace FlameAndBlame.Smoke
         void LateUpdate()
         {
             var sim = SmokeSimulation.Active;
-            Vector3 p = viewer ? viewer.position : transform.position + Vector3.up * 1.6f;
-            var room = sim ? SmokeSimulation.RoomAt(p) : null;
-            float k = 1f - Mathf.Exp(-Time.deltaTime * 3f);
-            _s = Mathf.Lerp(_s, room ? room.SmokeVisual : 0f, k);
-            _w = Mathf.Lerp(_w, room ? room.SteamVisual : 0f, k);
+            // sample at the camera (third person: while the camera is outside you see your firefighter walk into the smoke),
+            // with a soft edge: density ramps up over the first metres inside a room instead of switching on at the threshold
+            var cam = Camera.main;
+            Vector3 p = cam ? cam.transform.position : (viewer ? viewer.position : transform.position + Vector3.up * 1.6f);
+            float sTarget = 0f, wTarget = 0f;
+            if (sim)
+                foreach (var r in SmokeSimulation.Rooms)
+                {
+                    if (!r) continue;
+                    var b = r.Bounds;
+                    b.Expand(edgeSoftness * 2f);                                  // start fading in slightly before the doorway
+                    if (!b.Contains(p)) continue;
+                    Vector3 d = Vector3.Min(p - b.min, b.max - p);                // distance to the nearest face
+                    float inside = Mathf.Clamp01(Mathf.Min(d.x, d.z) / (edgeSoftness * 2f));
+                    sTarget = Mathf.Max(sTarget, r.SmokeVisual * inside);
+                    wTarget = Mathf.Max(wTarget, r.SteamVisual * inside);
+                }
+            float k = 1f - Mathf.Exp(-Time.deltaTime * fadeSpeed);
+            _s = Mathf.Lerp(_s, sTarget, k);
+            _w = Mathf.Lerp(_w, wTarget, k);
 
-            float sigma = sim ? _s * sim.smokeVisible + _w * sim.steamVisible : 0f;
+            float sigma = sim ? Mathf.Min(maxFogDensity, _s * sim.smokeVisible + _w * sim.steamVisible) : 0f;
             Visibility5m = Mathf.Exp(-sigma * 5f);
 
             if (sigma < 0.01f) Restore();

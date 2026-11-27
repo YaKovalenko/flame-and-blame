@@ -39,11 +39,10 @@ namespace FlameAndBlame.Smoke
             Debug.Log($"[Env] {name}: {it.Prompt}", this);
         }
 
-        void OnGUI()
+        void LateUpdate()
         {
             if (_current == null || (_current is Object o && !o)) return;
-            if (_style == null) _style = new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.white } };
-            GUI.Label(new Rect(Screen.width * 0.5f - 150, Screen.height - 150, 300, 24), "G  " + _current.Prompt, _style);
+            FlameAndBlame.Gameplay.HudStyle.OfferPrompt(20, "G", _current.Prompt);
         }
     }
 }

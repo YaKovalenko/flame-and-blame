@@ -1,3 +1,4 @@
+using System.Linq;
 using FlameAndBlame.Gameplay;
 using FlameAndBlame.Pass;
 using FlameAndBlame.Smoke;
@@ -162,7 +163,7 @@ namespace FlameAndBlame.EditorTools
 
         // ====================================================================== pieces
 
-        static void SetupPlayerSmoke(GameObject player)
+        public static void SetupPlayerSmoke(GameObject player)
         {
             player.AddComponent<EnvironmentInteractor>();
             var torchGo = new GameObject("HelmetTorch");
@@ -176,7 +177,7 @@ namespace FlameAndBlame.EditorTools
             player.AddComponent<SmokeDebug>().Configure(player.transform);
         }
 
-        static SmokeRoom Room(Transform parent, string name, Vector3 center, Vector3 size, float initialSmoke, Material mat)
+        public static SmokeRoom Room(Transform parent, string name, Vector3 center, Vector3 size, float initialSmoke, Material mat)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent);
@@ -188,7 +189,7 @@ namespace FlameAndBlame.EditorTools
             return r;
         }
 
-        static SmokeOpening Opening(Transform parent, string name, SmokeRoom a, SmokeRoom b, Vector3 pos, float area, MonoBehaviour openable)
+        public static SmokeOpening Opening(Transform parent, string name, SmokeRoom a, SmokeRoom b, Vector3 pos, float area, MonoBehaviour openable)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent);
@@ -199,7 +200,7 @@ namespace FlameAndBlame.EditorTools
         }
 
         /// Hinged door: pivot at the hinge edge, 1.2 m panel extending along +Z of the wall plane.
-        static InteractiveDoor Door(Transform parent, string name, Vector3 hinge, float yaw, bool startOpen)
+        public static InteractiveDoor Door(Transform parent, string name, Vector3 hinge, float yaw, bool startOpen)
         {
             var pivot = new GameObject(name);
             pivot.transform.SetParent(parent);
@@ -256,30 +257,43 @@ namespace FlameAndBlame.EditorTools
             f.opening = target; f.rotor = rotor.transform;
         }
 
-        static GameObject Person(Transform parent, string name, Vector3 pos, float yaw, UnityEditor.Animations.AnimatorController ctrl,
+        public static GameObject Person(Transform parent, string name, Vector3 pos, float yaw, UnityEditor.Animations.AnimatorController ctrl,
             bool civilianLook, float temp, float internalTemp, RescueTarget.Kind kind, string delivery)
         {
             var root = new GameObject(name);
             root.transform.SetParent(parent);
             root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
-            var model = P.Place(J + "Character/FirefighterBrown.prefab", pos, 0f, root.transform);
+            // same low-poly human body for both: civilian keeps its clothes, the mannequin is plain shop plastic.
+            // Thermally they are both just a warm human shape; only the civilian moves (cowers, breathes).
+            const string modelPath = "Assets/Floreswa/Models/male02_2.fbx";
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(src, root.transform);
             PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-            model.transform.localRotation = AssetDatabase.LoadAssetAtPath<GameObject>(J + "Character/FirefighterBrown.prefab").transform.rotation; // keep the import axis fix
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = src.transform.rotation;
             P.StripColliders(model);
             P.FitSize(model, 1.72f);
             var mb = FirefighterFPSceneBuilder.GetBounds(model);
             model.transform.position += Vector3.up * (pos.y - mb.min.y);
 
-            // looks: civilian = everyday clothes, mannequin = plain shop plastic. Thermally both are just "warm human shape".
-            var look = civilianLook ? P.Mat("M_CivilianClothes", new Color(0.25f, 0.4f, 0.75f)) : P.Mat("M_MannequinPlastic", new Color(0.92f, 0.9f, 0.86f));
-            foreach (var r in model.GetComponentsInChildren<Renderer>())
+            if (!civilianLook)
             {
-                var mats = r.sharedMaterials;
-                for (int i = 0; i < mats.Length; i++) mats[i] = look;
-                r.sharedMaterials = mats;
+                var plastic = P.Mat("M_MannequinPlastic", new Color(0.92f, 0.9f, 0.86f));
+                foreach (var r in model.GetComponentsInChildren<Renderer>())
+                {
+                    var mats = r.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++) mats[i] = plastic;
+                    r.sharedMaterials = mats;
+                }
             }
             var anim = model.GetComponentInChildren<Animator>();
-            if (ctrl) { if (!anim) anim = model.AddComponent<Animator>(); anim.runtimeAnimatorController = ctrl; }
+            if (civilianLook)
+            {
+                if (!anim) anim = model.AddComponent<Animator>();
+                anim.avatar = AssetDatabase.LoadAllAssetsAtPath(modelPath).OfType<Avatar>().FirstOrDefault();
+                anim.runtimeAnimatorController = CivilianController() ?? (RuntimeAnimatorController)ctrl;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            }
             else if (anim) Object.DestroyImmediate(anim); // mannequins don't breathe
 
             var col = root.AddComponent<CapsuleCollider>();
@@ -290,13 +304,40 @@ namespace FlameAndBlame.EditorTools
             rb.angularDamping = 2f;
             rb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ; // stays upright when bumped
             var g = root.AddComponent<Grabbable>();
-            g.gripPoint = new Vector3(0f, 1.2f, 0f);
+            g.gripPoint = new Vector3(0f, 0.95f, 0f);   // hips
+            g.holdEuler = new Vector3(0f, 0f, 90f);      // lying across the arms (fits the "being carried" pose)
             g.followSpring = 2500f; g.followDamper = 160f; g.maxHoldForce = 3000f; g.breakForce = 9000f;
             g.rotationSpring = 400f; g.rotationDamper = 30f; g.shakeImpulse = 8f;
             root.AddComponent<RespawnBelow>();
-            ThermalSetup.AddBody(root, ThermalSetup.Gear, temp, internalTemp);
+            // clothes, not turnout gear: a civilian's surface is close to skin temperature
+            ThermalSetup.AutoRegions(ThermalSetup.AddBody(root, ThermalSetup.Fabric, temp, internalTemp));
             var t = root.AddComponent<RescueTarget>(); t.kind = kind; t.deliveryName = delivery;
+            if (civilianLook) root.AddComponent<CivilianAnimator>();
             return root;
+        }
+
+        /// Terrified (default, cowering) ↔ Being Carried (bool "Carried"). Null if the Mixamo clips are missing.
+        static RuntimeAnimatorController CivilianController()
+        {
+            AnimationClip Clip(string file) => AssetDatabase.LoadAllAssetsAtPath("Assets/Animations/Mixamo/" + file + ".fbx")
+                .OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
+            var scared = Clip("terrified");
+            var carried = Clip("pose_beingcarried");
+            if (!scared) return null;
+            const string path = "Assets/Animations/Civilian.controller";
+            AssetDatabase.DeleteAsset(path);
+            var c = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
+            c.AddParameter("Carried", AnimatorControllerParameterType.Bool);
+            var sm = c.layers[0].stateMachine;
+            var s1 = sm.AddState("Terrified"); s1.motion = scared;
+            sm.defaultState = s1;
+            if (carried)
+            {
+                var s2 = sm.AddState("BeingCarried"); s2.motion = carried;
+                var a = s1.AddTransition(s2); a.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0, "Carried"); a.hasExitTime = false; a.duration = 0.2f;
+                var b = s2.AddTransition(s1); b.AddCondition(UnityEditor.Animations.AnimatorConditionMode.IfNot, 0, "Carried"); b.hasExitTime = false; b.duration = 0.3f;
+            }
+            return c;
         }
 
         static Transform SpawnPoint(Transform parent, Vector3 p)
@@ -327,7 +368,7 @@ namespace FlameAndBlame.EditorTools
             P.Box("Head", new Vector3(windowX, 2.5f, z), new Vector3(windowW, 1.0f, 0.25f), m, parent);
         }
 
-        static Material SmokeMaterial()
+        public static Material SmokeMaterial()
         {
             const string path = "Assets/Thermal/M_Smoke.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -351,7 +392,7 @@ namespace FlameAndBlame.EditorTools
             return mat;
         }
 
-        static Material GlassMaterial()
+        public static Material GlassMaterial()
         {
             var m = P.Mat("M_Glass", new Color(0.7f, 0.85f, 0.95f, 0.25f));
             m.SetFloat("_Surface", 1f);

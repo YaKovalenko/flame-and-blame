@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1d22e3d360df554489ff62a7c85561b8, type: 3}
   m_Name: TP_Glass
   m_EditorClassIdentifier: Assembly-CSharp::FlameAndBlame.Thermal.ThermalMaterialProfile
-  emissivity: 0.45
-  reflectivity: 0.55
+  emissivity: 0.8
+  reflectivity: 0.2
   heatCapacity: 1.5
   coolingRate: 0.04
   conductivity: 1

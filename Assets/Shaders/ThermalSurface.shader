@@ -1,7 +1,7 @@
-// Writes APPARENT TEMPERATURE (°C) into the red channel of a float render target.
-// Used only by ThermalCameraRenderer through CommandBuffer.DrawRenderer/DrawMesh; values are set as globals per draw.
-// apparent = e * T_surface + (1 - e) * T_reflected,   e falls off at grazing angles,
-// T_reflected = ambient, or the mirrored thermal view for ThermalReflectionSurface bodies.
+// Writes APPARENT (radiometric) TEMPERATURE (°C) into the red channel of a float render target.
+// L = e(θ)·B(T_surface) + (1−e(θ))·L_reflected, then smoke: L = τ·L + (1−τ)·B(T_gas); output B⁻¹(L).
+// B is a T⁴ band-radiance proxy. Visible albedo/lighting never enter this shader.
+// Used only by ThermalCameraRenderer through CommandBuffer draws; values are set as globals per draw.
 Shader "Hidden/FlameAndBlame/ThermalSurface"
 {
     SubShader
@@ -68,31 +68,41 @@ Shader "Hidden/FlameAndBlame/ThermalSurface"
                 return o;
             }
 
+            // Band radiance proxy. LWIR radiance grows roughly like T^4 over the temperatures we care about;
+            // all mixing (emission + reflection + smoke medium) happens in radiance, then is converted back
+            // to an apparent (radiometric) temperature – which is what a TIC displays.
+            float Rad(float tc) { float k = max(tc + 273.15, 1.0); return k * k * k * k * 1e-10; }
+            float App(float l) { return pow(max(l, 1e-12) * 1e10, 0.25) - 273.15; }
+
             float4 frag(v2f i) : SV_Target
             {
+                float3 N = normalize(i.n);
                 float3 V = normalize(_ThermalCamPos - i.wpos);
-                float ndv = saturate(abs(dot(normalize(i.n), V)));
+                float ndv = saturate(abs(dot(N, V)));
+                // directional emissivity: drops at grazing angles (Fresnel-like), reflectance = 1 - e (opaque surface)
                 float e = _ThermalEmissivity * lerp(0.55, 1.0, ndv);
 
-                // upward-facing surfaces reflect the cooler ceiling/sky: gives the room readable shape at ambient
-                float reflected = _ThermalAmbient - 6.0 * saturate(normalize(i.n).y);
-                float r = 1.0 - e;
+                // reflected environment: up-facing surfaces see the colder sky/ceiling, down-facing the warmer room
+                float reflT = _ThermalAmbient - 6.0 * saturate(N.y) + 2.0 * saturate(-N.y);
+                float Lrefl = Rad(reflT);
                 if (_ThermalUseReflection > 0.5)
                 {
+                    // specular surface: reflected radiance is the mirrored thermal view (apparent °C → radiance)
                     float4 c = mul(_ThermalMirrorVP, float4(i.wpos, 1.0));
                     float2 uv = c.xy / c.w * 0.5 + 0.5;
                     float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-                    float m = tex2D(_ThermalReflectionTex, uv).r;
-                    reflected = lerp(_ThermalAmbient, m, inside);
-                    r = max(r, _ThermalReflectivity);
-                    e = min(e, 1.0 - r);
+                    Lrefl = lerp(Rad(_ThermalAmbient), Rad(tex2D(_ThermalReflectionTex, uv).r), inside);
+                    // a specular surface reflects more at grazing angles; keep e + r = 1
+                    e = min(e, 1.0 - lerp(_ThermalReflectivity, 1.0, pow(1.0 - ndv, 5.0)));
                 }
-                float t = e * _ThermalTemp + r * reflected;
-                // LWIR attenuation by smoke/steam between sensor and surface: the image fades towards the gas temperature,
-                // much more slowly than visible light (separate coefficients in SmokeSimulation)
+                float L = e * Rad(_ThermalTemp) + (1.0 - e) * Lrefl;
+
+                // LWIR path through smoke/steam: Beer–Lambert transmission + emission of the hot gas layer
                 float trans = exp(-SmokeTau(_ThermalCamPos, i.wpos));
-                t = lerp(_SmokeGasTemp, t, trans);
-                return float4(t, 0, 0, 1);
+                float ymid = (i.wpos.y + _ThermalCamPos.y) * 0.5;
+                float gasT = lerp(_ThermalAmbient, _SmokeGasTemp, saturate((ymid - 0.6) / 2.2));
+                L = trans * L + (1.0 - trans) * Rad(gasT);
+                return float4(App(L), 0, 0, 1);
             }
             ENDCG
         }

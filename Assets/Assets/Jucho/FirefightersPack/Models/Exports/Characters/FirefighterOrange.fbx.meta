@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 1f108faad622a7b408975bfc0bc2b76f
+AssetOrigin:
+  serializedVersion: 1
+  productId: 337180
+  packageName: Firefighters Pack
+  packageVersion: 1.0
+  assetPath: Assets/Scenes/Jucho/FirefightersPack/Models/Exports/Characters/FirefighterOrange.fbx
+  uploadId: 798860
 ModelImporter:
   serializedVersion: 24200
   internalIDToNameTable: []
@@ -98,9 +105,9 @@ ModelImporter:
     skeletonHasParents: 1
   lastHumanDescriptionAvatarSource: {instanceID: 0}
   autoGenerateAvatarMappingIfUnspecified: 1
-  animationType: 2
+  animationType: 3
   humanoidOversampling: 1
-  avatarSetup: 0
+  avatarSetup: 1
   addHumanoidExtraRootOnlyWhenUsingAvatar: 1
   importBlendShapeDeformPercent: 1
   remapMaterialsIfMaterialImportModeIsNone: 0
@@ -108,10 +115,3 @@ ModelImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-AssetOrigin:
-  serializedVersion: 1
-  productId: 337180
-  packageName: Firefighters Pack
-  packageVersion: 1.0
-  assetPath: Assets/Scenes/Jucho/FirefightersPack/Models/Exports/Characters/FirefighterOrange.fbx
-  uploadId: 798860

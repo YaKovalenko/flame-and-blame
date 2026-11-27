@@ -34,6 +34,8 @@ namespace FlameAndBlame.Pass
 
         public Grabbable Held { get; private set; }
 
+        bool _aimWithCamera;
+
         void Awake()
         {
             var go = new GameObject($"{name}_HandAnchor");
@@ -41,6 +43,7 @@ namespace FlameAndBlame.Pass
             _anchor.isKinematic = true;
             _anchor.interpolation = RigidbodyInterpolation.Interpolate;
             _ownColliders = GetComponentsInChildren<Collider>(true);
+            _aimWithCamera = GetComponent<PassInputAdapter>() != null;
             CacheSocket();
             _anchor.position = _socketPos;
             _anchor.rotation = _socketRot;
@@ -63,7 +66,14 @@ namespace FlameAndBlame.Pass
             // orientation comes from the character (rig-agnostic) plus the same shake signal that drives the body
             float x = motor ? motor.Offset : 0f;
             Quaternion sway = Quaternion.AngleAxis(x * shakeYaw, transform.up) * Quaternion.AngleAxis(-x * shakeRoll, transform.forward);
-            _socketRot = sway * transform.rotation;
+            // local player: the hands (and so a hose nozzle) tilt with the camera pitch, so you can aim low or high
+            Quaternion pitch = Quaternion.identity;
+            if (_aimWithCamera && Camera.main)
+            {
+                float p = Mathf.DeltaAngle(0f, Camera.main.transform.eulerAngles.x);
+                pitch = Quaternion.AngleAxis(Mathf.Clamp(p - 8f, -35f, 45f), transform.right);
+            }
+            _socketRot = sway * pitch * transform.rotation;
             _socketPos = chestBone.position + sway * transform.TransformDirection(holdOffset);
         }
 

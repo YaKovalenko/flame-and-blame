@@ -18,7 +18,7 @@ namespace FlameAndBlame.Pass
         [SerializeField] float headHeight = 2.2f;
         [SerializeField] bool showControls = true;
 
-        static readonly string[] StateLabels = { "PASS OK", "PASS WARNING – shake it!", "PASS ALARM!  Q / E  alternate!", "PASS RESET" };
+        static readonly string[] StateLabels = { "PASS OK", "PASS WARNING · shake it off", "PASS ALARM · alternate Q / E", "RESET ✓" };
         const string Controls =
             "WASD move · Shift sprint · Space jump · Mouse look\n" +
             "Q / E  shake left / right (alternate!)\n" +
@@ -59,33 +59,44 @@ namespace FlameAndBlame.Pass
 
         void DrawHud()
         {
-            float w = 420f, h = 74f;
-            var r = new Rect((Screen.width - w) * 0.5f, Screen.height - h - 24f, w, h);
-            GUI.Box(r, GUIContent.none, _box);
+            // only when the device is doing something – a green "PASS OK" bar all game long is just noise
+            if (pass.State == PassState.Idle) return;
+            float w = 360f, h = 52f;
+            var r = new Rect((Screen.width - w) * 0.5f, Screen.height - h - 30f, w, h);
             var c = StateColor();
-            _label.normal.textColor = c;
-            GUI.Label(new Rect(r.x, r.y + 4f, w, 28f), StateLabels[(int)pass.State], _label);
-            Bar(new Rect(r.x + 16f, r.y + 38f, w - 32f, 18f), pass.Progress, c);
+            FlameAndBlame.Gameplay.HudStyle.Panel(r, c);
+            _label.normal.textColor = Color.white; // white on the dark panel; the state colour is the accent strip + bar
+            _label.fontSize = 17;
+            GUI.Label(new Rect(r.x, r.y + 2f, w, 24f), StateLabels[(int)pass.State], _label);
+            Bar(new Rect(r.x + 16f, r.y + 30f, w - 32f, 12f), pass.Progress, c);
+        }
 
-            string extra = buddy && buddy.IsEngaged ? $"Holding {buddy.Target.name} – shake to help!" :
-                           holder && holder.Held ? $"Holding: {holder.Held.name}   (F drop, LMB use)" :
-                           holder && holder.Candidate ? $"F  pick up: {holder.Candidate.name}" : null;
-            if (extra != null)
+        /// Context prompts go to the shared single prompt slot.
+        void LateUpdate()
+        {
+            if (mode != Mode.Hud || !pass) return;
+            if (buddy && buddy.IsEngaged)
+                FlameAndBlame.Gameplay.HudStyle.OfferPrompt(60, "Q / E", "shake your buddy   ·   F let go", FlameAndBlame.Gameplay.HudStyle.Warn);
+            else if (holder && holder.Held)
             {
-                _small.normal.textColor = Color.white;
-                GUI.Label(new Rect(r.x + 16f, r.y - 22f, w, 20f), extra, _small);
+                bool usable = holder.Held.GetComponent<HoseNozzle>();
+                FlameAndBlame.Gameplay.HudStyle.OfferPrompt(40, usable ? "LMB" : "F", usable ? "spray   ·   F drop" : "drop " + Pretty(holder.Held.name));
             }
-            if (showControls)
-            {
-                _small.normal.textColor = new Color(1f, 1f, 1f, 0.85f);
-                GUI.Box(new Rect(10f, 10f, 360f, 92f), GUIContent.none, _box);
-                GUI.Label(new Rect(18f, 14f, 350f, 90f), Controls, _small);
-            }
+            else if (holder && holder.Candidate)
+                FlameAndBlame.Gameplay.HudStyle.OfferPrompt(30, "F", "pick up " + Pretty(holder.Candidate.name));
+        }
+
+        static string Pretty(string n)
+        {
+            int i = n.IndexOf('(');
+            n = (i > 0 ? n.Substring(0, i) : n).Replace('_', ' ').Trim();
+            return n.ToLowerInvariant();
         }
 
         void DrawWorld()
         {
-            if (pass.State == PassState.Idle) return;
+            // the "!!" icon above the head already says "alarm"; only show how far the shaking got
+            if (pass.State == PassState.Idle || pass.Progress <= 0.01f || FlameAndBlame.Thermal.ThermalCameraController.LocalAiming) return;
             if (!_cam) _cam = Camera.main;
             if (!_cam) return;
             Vector3 sp = _cam.WorldToScreenPoint(transform.position + Vector3.up * headHeight);
@@ -94,7 +105,6 @@ namespace FlameAndBlame.Pass
             var r = new Rect(sp.x - w * 0.5f, Screen.height - sp.y - 30f, w, 30f);
             _small.normal.textColor = StateColor();
             _small.alignment = TextAnchor.UpperCenter;
-            GUI.Label(new Rect(r.x - 30f, r.y - 4f, w + 60f, 18f), $"{displayName}: {pass.State}", _small);
             Bar(new Rect(r.x, r.y + 14f, w, 8f), pass.Progress, StateColor());
         }
 
