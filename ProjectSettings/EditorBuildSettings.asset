@@ -26,6 +26,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/ThermalLab.unity
     guid: df73fe099a600d6428ccda37e149a642
+  - enabled: 1
+    path: Assets/Scenes/ThermalTrailer.unity
+    guid: c2f075c9c7d6b5f45a6ee9cbd9d0260a
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

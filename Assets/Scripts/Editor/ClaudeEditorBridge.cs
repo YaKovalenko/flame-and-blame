@@ -67,6 +67,7 @@ namespace FlameAndBlame.EditorTools
                 case "build_thermal": ThermalDemoBuilder.BuildNoPrompt(); break;
                 case "build_rescue": RescueDemoBuilder.BuildNoPrompt(); break;
                 case "build_lab": ThermalLabBuilder.BuildNoPrompt(); break;
+                case "build_trailer": ThermalTrailerBuilder.BuildNoPrompt(); break;
                 case "dump": Dump(arg, log); break;
                 case "shot": Shot(arg); break;
                 case "camshot": { var c = Camera.main.transform; var e = c.eulerAngles; Shot(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4} {5} {6}", arg, c.position.x, c.position.y, c.position.z, e.x, e.y, Camera.main.fieldOfView)); break; }

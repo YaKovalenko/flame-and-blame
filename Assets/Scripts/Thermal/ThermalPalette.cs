@@ -73,7 +73,7 @@ namespace FlameAndBlame.Thermal
                 hideFlags = HideFlags.DontSave
             };
             for (int i = 0; i < 256; i++) t.SetPixel(i, 0, g.Evaluate(i / 255f));
-            t.Apply(false, true);
+            t.Apply(false, false); // stays CPU-readable: the scale bar samples it
             return t;
         }
     }
