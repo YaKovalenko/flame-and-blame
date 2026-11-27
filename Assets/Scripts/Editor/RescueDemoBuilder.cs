@@ -325,8 +325,8 @@ namespace FlameAndBlame.EditorTools
             var carried = Clip("pose_beingcarried");
             if (!scared) return null;
             const string path = "Assets/Animations/Civilian.controller";
-            AssetDatabase.DeleteAsset(path);
-            var c = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
+            // rebuilt in place (keeps the GUID other scenes reference)
+            var c = FirefighterFPSceneBuilder.ResetController(path);
             c.AddParameter("Carried", AnimatorControllerParameterType.Bool);
             var sm = c.layers[0].stateMachine;
             var s1 = sm.AddState("Terrified"); s1.motion = scared;

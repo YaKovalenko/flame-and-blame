@@ -162,6 +162,21 @@ namespace FlameAndBlame.EditorTools
             return b;
         }
 
+        /// Returns an empty controller at <paramref name="path"/> with one blank base layer, reusing the existing asset
+        /// (same GUID) when there is one, so scenes built earlier keep a valid reference.
+        public static AnimatorController ResetController(string path)
+        {
+            var c = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            if (!c) return AnimatorController.CreateAnimatorControllerAtPath(path);
+            foreach (var sub in AssetDatabase.LoadAllAssetsAtPath(path))
+                if (sub && sub != c) Object.DestroyImmediate(sub, true);
+            c.parameters = new AnimatorControllerParameter[0];
+            c.layers = new AnimatorControllerLayer[0];
+            c.AddLayer("Base Layer");
+            EditorUtility.SetDirty(c);
+            return c;
+        }
+
         public static AnimatorController BuildAnimatorController()
         {
             // Make all firefighter clips loop
@@ -194,8 +209,8 @@ namespace FlameAndBlame.EditorTools
             }
 
             System.IO.Directory.CreateDirectory("Assets/Animations");
-            AssetDatabase.DeleteAsset(ControllerPath);
-            var controller = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
+            // rebuild IN PLACE: deleting + recreating gives a new GUID and breaks every scene already referencing it
+            var controller = ResetController(ControllerPath);
             controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
 
             var state = controller.CreateBlendTreeInController("Locomotion", out var tree);
