@@ -55,6 +55,7 @@ namespace FlameAndBlame.Gameplay
         GUIStyle _title, _body, _chapter, _chapterC, _card, _cardSub, _hint;
 
         static Vector3 P(Transform t, float up = 0f) => t ? t.position + Vector3.up * up : Vector3.zero;
+        static Transform F(string n) { var g = GameObject.Find(n); return g ? g.transform : null; }
 
         void Start()
         {
@@ -69,7 +70,7 @@ namespace FlameAndBlame.Gameplay
             Vector3 boxes = new Vector3(-22.2f, 0.4f, 5f), balls = new Vector3(-23.3f, 0.45f, 2f), hidden = new Vector3(-17.5f, 0.6f, 2.6f);
 
             Add(new Shot { dur = 4.5f, black = true, cut = true, pos = new Vector3(-22.2f, 1.6f, 0.6f), look = boxes,
-                title = "FLAME & BLAME", body = "presents: the thermal camera, in five very different situations" });
+                title = "FLAME & BLAME", body = "presents: the thermal camera, in six very different situations" });
 
             // ---- 1. what it sees (calibration corner)
             Add(new Shot { dur = 4f, cut = true, pos = new Vector3(-22.2f, 1.6f, 0.6f), look = boxes,
@@ -132,6 +133,32 @@ namespace FlameAndBlame.Gameplay
             Add(new Shot { dur = 6.5f, thermal = true, mode = Iron, range = 3, manual = new Vector2(20f, 38f), pos = ePos + new Vector3(1.2f, 0f, 0.2f),
                 look = both, fov = 62f,
                 title = "MANUAL 20–38 °C: dummy's back!", body = "You pick the window. The furnace just clips to white – it's the person you care about." });
+
+            // ---- 6. field stories: small everyday situations where thermal tells on people
+            Transform steve = F("Steve"), cushion = F("Cushion_Warm"), mug = F("Mug_GarysCoffee"), kettle = F("Kettle_Fresh"), sneak = F("Sneaky_Buddy");
+            Vector3 hall = new Vector3(-3.8f, 1.6f, -1.2f), trail = new Vector3(-0.6f, 0.05f, -3.8f);
+            Add(new Shot { dur = 4f, cut = true, pos = hall, look = trail,
+                chapter = "6 · THERMAL IS A SNITCH", title = "Fire drill. Everybody's out.", body = "An empty corridor. Nobody here. Definitely." });
+            Add(new Shot { dur = 5f, thermal = true, mode = White, pos = hall + new Vector3(0.3f, 0f, -0.3f), look = trail,
+                title = "...except these warm footprints.", body = "Fresh ones are warmer. They lead behind that partition." });
+            Add(new Shot { dur = 5.5f, thermal = true, mode = White, pos = new Vector3(4.8f, 1.6f, -2.4f), look = P(steve, 1.1f),
+                title = "Steve. With a toasted sandwich.", body = "45 °C sandwich, 34 °C Steve. \"I was never here.\" You were, Steve." });
+
+            Vector3 table = new Vector3(10f, 0.6f, -4.3f);
+            Add(new Shot { dur = 3.5f, cut = true, pos = new Vector3(10f, 1.55f, -1.2f), look = table,
+                title = "The break room. Two empty chairs.", body = "Who's been slacking off? No way to tell." });
+            Add(new Shot { dur = 5f, thermal = true, mode = Iron, pos = new Vector3(10f, 1.5f, -1.6f), look = P(cushion),
+                title = "Left cushion: 31 °C.", body = "Someone sat here a minute ago. Right one: 20 °C, honest chair." });
+            Add(new Shot { dur = 5f, thermal = true, mode = Iron, pos = new Vector3(9.3f, 1.35f, -2.6f), look = P(mug, 0.05f), fov = 40f,
+                title = "Gary: \"my coffee is fresh!\"", body = "22 °C. That coffee is older than this trailer, Gary." });
+            Add(new Shot { dur = 4.5f, thermal = true, pos = new Vector3(10.8f, 1.35f, -2.6f), look = P(kettle, 0.1f), fov = 40f,
+                title = "THIS is fresh: 96 °C.", body = "FIRE MODE stays grey below 150 °C – hot, but not dangerous-hot." });
+
+            Vector3 me = new Vector3(-1.0f, 1.65f, 3.0f);
+            Add(new Shot { dur = 6.5f, cut = true, thermal = true, mode = White, pos = me, look = new Vector3(-0.8f, 1.3f, 7.8f), fov = 45f,
+                title = "Just checking the metal panel...", body = "...hang on. Who is that standing RIGHT BEHIND ME?" });
+            Add(new Shot { dur = 4.5f, thermal = true, mode = White, pos = me + new Vector3(0.1f, 0f, 0.3f), look = P(sneak, 1.5f), fov = 55f,
+                title = "BOO.", body = "Thermal: great for finding people. Also great for being found." });
 
             Add(new Shot { dur = 7f, black = true, cut = true, pos = ePos, look = P(dummy, 1f),
                 title = "FLAME & BLAME", body = "Find people. Not pizza.\n\nR – watch again" });

@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using P = FlameAndBlame.EditorTools.PassShakeDemoBuilder;
+using R = FlameAndBlame.EditorTools.RescueDemoBuilder;
 
 namespace FlameAndBlame.EditorTools
 {
@@ -92,9 +93,67 @@ namespace FlameAndBlame.EditorTools
                 furnaceFire ? furnaceFire.transform : null, Door("Closet_Door"), Door("Furnace_Door"));
 
             dir.SetWallPanels(panels);
+            BuildFieldStories();
             EditorSceneManager.SaveScene(scene, ScenePath);
             FirefighterFPSceneBuilder.AddToBuildSettings(ScenePath);
             Debug.Log($"[ThermalTrailer] Scene created: {ScenePath}");
+        }
+
+        const string Lpi = "Assets/Assets/LowPolyInteriorsFree/Prefabs/";
+
+        /// Chapter 6 props: small, believable situations where thermal tells a (funny) story.
+        /// Every value is a real thermal body temperature; the director only points the camera.
+        static void BuildFieldStories()
+        {
+            var root = new GameObject("Trailer_FieldStories").transform;
+            var ctrl = FirefighterFPSceneBuilder.BuildAnimatorController();
+            var floorMat = P.Mat("M_LabFloor", new Color(0.42f, 0.42f, 0.44f));
+
+            // 1) warm footprints across zone C leading behind a partition – Steve skipping the drill
+            Vector3 from = new Vector3(-3f, 0f, -2.3f), to = new Vector3(1.6f, 0f, -5f);
+            Vector3 dir = (to - from).normalized, side = Vector3.Cross(Vector3.up, dir);
+            const int steps = 10;
+            for (int i = 0; i < steps; i++)
+            {
+                float k = i / (steps - 1f);
+                Vector3 p = Vector3.Lerp(from, to, k) + side * ((i % 2 == 0) ? 0.12f : -0.12f) + Vector3.up * 0.003f;
+                var fp = P.Box($"Footprint_{i}", p, new Vector3(0.11f, 0.006f, 0.26f), floorMat, root, false);
+                fp.transform.rotation = Quaternion.LookRotation(dir);
+                fp.isStatic = false;
+                float t = Mathf.Lerp(25.5f, 30.5f, k); // older prints have cooled more
+                ThermalSetup.AddBody(fp, ThermalSetup.Default, t, internalTemp: t);
+            }
+            var partition = P.Box("Partition", new Vector3(2.3f, 1f, -4.9f), new Vector3(0.15f, 2f, 2.4f), P.Mat("M_LabWall", new Color(0.8f, 0.78f, 0.72f)), root);
+            partition.isStatic = false;
+            R.Person(root, "Steve", new Vector3(3.1f, 0f, -4.9f), -90f, ctrl, true, 34f, 34f, RescueTarget.Kind.Object, "STEVE");
+            var sandwich = P.Box("Sandwich", new Vector3(3.1f, 1.05f, -4.55f), new Vector3(0.16f, 0.06f, 0.1f), P.Mat("M_Sandwich", new Color(0.9f, 0.75f, 0.45f)), root, false);
+            sandwich.isStatic = false;
+            ThermalSetup.AddBody(sandwich, ThermalSetup.Default, 45f, internalTemp: 45f); // toasted, obviously
+
+            // 2) the break table in zone D: one warm cushion, Gary's "fresh" coffee and the kettle
+            var table = P.Place(Lpi + "05_Tables/SM_LPI_Table_Dining_01.prefab", new Vector3(10f, 0f, -4.6f), 0f, root);
+            table.name = "BreakTable";
+            float top = FirefighterFPSceneBuilder.GetBounds(table).max.y;
+            Material cushionMat = P.Mat("M_Cushion", new Color(0.55f, 0.15f, 0.15f));
+            for (int c = 0; c < 2; c++)
+            {
+                var chair = P.Place(Lpi + "04_Seating/SM_LPI_Seat_Chair_01.prefab", new Vector3(9.3f + c * 1.4f, 0f, -3.5f), 180f, root);
+                var cb = FirefighterFPSceneBuilder.GetBounds(chair);
+                var cushion = P.Box(c == 0 ? "Cushion_Warm" : "Cushion_Cold", new Vector3(cb.center.x, cb.min.y + cb.size.y * 0.5f + 0.03f, cb.center.z),
+                    new Vector3(0.38f, 0.05f, 0.38f), cushionMat, root, false);
+                cushion.isStatic = false;
+                float t = c == 0 ? 31f : 20f;
+                ThermalSetup.AddBody(cushion, ThermalSetup.Fabric, t, internalTemp: c == 0 ? 31f : -273f);
+            }
+            var mug = P.Place(Lpi + "10_Kitchenware/SM_LPI_Ware_Mug_01.prefab", new Vector3(9.6f, top, -4.6f), 0f, root);
+            mug.name = "Mug_GarysCoffee"; mug.isStatic = false;
+            ThermalSetup.AddBody(mug, ThermalSetup.MattePaint, 22f, internalTemp: 22f);
+            var kettle = P.Place(Lpi + "10_Kitchenware/SM_LPI_Ware_Kettle_01.prefab", new Vector3(10.5f, top, -4.7f), 0f, root);
+            kettle.name = "Kettle_Fresh"; kettle.isStatic = false;
+            ThermalSetup.AddBody(kettle, ThermalSetup.PaintedMetal, 96f, internalTemp: 96f);
+
+            // 3) "don't turn around": someone standing right behind the camera, seen only in the metal panel
+            R.Person(root, "Sneaky_Buddy", new Vector3(-1.1f, 0f, 1.0f), 0f, ctrl, true, 34f, 34f, RescueTarget.Kind.Object, "BUDDY");
         }
     }
 }
