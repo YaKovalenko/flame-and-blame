@@ -91,6 +91,7 @@ namespace FlameAndBlame.EditorTools
                 mirrorFocus, T("Firefighter_Patrol"), wallFocus, closetFire ? closetFire.transform : null, T("TrainingDummy"),
                 furnaceFire ? furnaceFire.transform : null, Door("Closet_Door"), Door("Furnace_Door"));
 
+            dir.SetWallPanels(panels);
             EditorSceneManager.SaveScene(scene, ScenePath);
             FirefighterFPSceneBuilder.AddToBuildSettings(ScenePath);
             Debug.Log($"[ThermalTrailer] Scene created: {ScenePath}");

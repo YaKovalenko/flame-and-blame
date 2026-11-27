@@ -19,6 +19,7 @@ namespace FlameAndBlame.EditorTools
                 case "humanoid": Humanoid(arg, log); break;
                 case "tpbody": { var rb = Go(a[0]).GetComponent<Rigidbody>(); var p = new Vector3(F(a[1]), F(a[2]), F(a[3])); rb.position = p; rb.transform.position = p; rb.linearVelocity = Vector3.zero; break; }
                 case "keys": Keys(a[0], F(a[1])); break;
+                case "trailer": Object.FindFirstObjectByType<FlameAndBlame.Gameplay.ThermalTrailerDirector>().JumpTo(int.Parse(a[0])); break;
                 case "selftest": Object.FindFirstObjectByType<FlameAndBlame.Thermal.ThermalSelfTest>().StartTest(); break;
                 case "selfreport": log.AppendLine(Object.FindFirstObjectByType<FlameAndBlame.Thermal.ThermalSelfTest>().LastReport); break;
                 case "smokeclear": FlameAndBlame.Smoke.SmokeSimulation.Active.ClearAll(); break;

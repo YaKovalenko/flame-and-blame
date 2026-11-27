@@ -22,6 +22,8 @@ namespace FlameAndBlame.Gameplay
         [Header("Story props")]
         [SerializeField] Transform soup, pizza, mannequin, civilian, mirror, patrol, closetWall, fire, dummy, furnace;
         [SerializeField] InteractiveDoor closetDoor, furnaceDoor;
+        [SerializeField] Transform wallPanels;
+        public void SetWallPanels(Transform t) => wallPanels = t;
 
         class Shot
         {
@@ -34,7 +36,15 @@ namespace FlameAndBlame.Gameplay
             public float fov = 55f;
             public Action start;
             public Func<float, ThermalCameraController.TicMode?> palette; // optional per-frame palette (montage)
+            public int range;                 // 0 auto, 1 high sens, 2 low sens, 3 manual
+            public Vector2 manual;            // manual window (°C) when range == 3
+            public Action<float> tick;        // per-frame story action (dt)
         }
+
+        static readonly string[] ModeLabel = { "FIRE MODE", "WHITE HOT", "BLACK HOT", "IRONBOW" };
+        static readonly string[] RangeLabel = { "AUTO RANGE", "HIGH SENS", "LOW SENS", "MANUAL" };
+        const ThermalCameraController.TicMode Fire = ThermalCameraController.TicMode.Fire, White = ThermalCameraController.TicMode.WhiteHot,
+            Black = ThermalCameraController.TicMode.BlackHot, Iron = ThermalCameraController.TicMode.Ironbow;
 
         readonly List<Shot> _shots = new List<Shot>();
         int _i = -1;
@@ -42,7 +52,7 @@ namespace FlameAndBlame.Gameplay
         Vector3 _fromPos, _fromLook, _curLook;
         float _fromFov;
         bool _hideCaptions;
-        GUIStyle _title, _body, _chapter, _card, _cardSub, _hint;
+        GUIStyle _title, _body, _chapter, _chapterC, _card, _cardSub, _hint;
 
         static Vector3 P(Transform t, float up = 0f) => t ? t.position + Vector3.up * up : Vector3.zero;
 
@@ -56,60 +66,88 @@ namespace FlameAndBlame.Gameplay
         void Build()
         {
             Vector3 doorB = new Vector3(-15.6f, 1.65f, -0.4f);
+            Vector3 boxes = new Vector3(-22.2f, 0.4f, 5f), balls = new Vector3(-23.3f, 0.45f, 2f), hidden = new Vector3(-17.5f, 0.6f, 2.6f);
 
-            Add(new Shot { dur = 5f, black = true, cut = true, pos = doorB, look = doorB + Vector3.right,
-                title = "FLAME & BLAME", body = "presents: a thermal camera, in two minutes" });
+            Add(new Shot { dur = 4.5f, black = true, cut = true, pos = new Vector3(-22.2f, 1.6f, 0.6f), look = boxes,
+                title = "FLAME & BLAME", body = "presents: the thermal camera, in five very different situations" });
 
-            // ---- 1. smoke search
-            Add(new Shot { dur = 7f, cut = true, pos = doorB, look = new Vector3(-9f, 1.1f, 2f),
-                chapter = "1 · SMOKE", title = "A flat full of smoke.", body = "Somewhere in here is one person. Can you see them?" });
-            Add(new Shot { dur = 4.5f, pos = new Vector3(-13.8f, 1.6f, -0.6f), look = new Vector3(-9f, 1f, 3f),
-                title = "No.", body = "Neither can we. Eyes are rubbish in smoke." });
-            Add(new Shot { dur = 5.5f, thermal = true, pos = new Vector3(-13.6f, 1.7f, -1.2f), look = new Vector3(-9.5f, 0.6f, 2.5f), fov = 60f,
-                title = "Thermal camera: ON.", body = "Smoke is almost transparent in long-wave infrared. Suddenly: suspects." });
-            Add(new Shot { dur = 5.5f, thermal = true, pos = new Vector3(-11f, 1.6f, -3.6f), look = P(soup, 0.1f),
+            // ---- 1. what it sees (calibration corner)
+            Add(new Shot { dur = 4f, cut = true, pos = new Vector3(-22.2f, 1.6f, 0.6f), look = boxes,
+                chapter = "1 · WHAT IT SEES", title = "Red box. Blue box. Two grey boxes.", body = "Your eyes: totally different colours." });
+            Add(new Shot { dur = 5.5f, thermal = true, mode = White, pos = new Vector3(-22.2f, 1.55f, 0.9f), look = boxes,
+                title = "WHITE HOT: red = blue.", body = "Both are 25 °C, so thermal can't tell them apart. The grey ones? 80 °C vs 5 °C – night and day." });
+            Add(new Shot { dur = 6f, thermal = true, mode = White, pos = new Vector3(-23.3f, 1.3f, -0.4f), look = balls,
+                title = "Two balls, both 40 °C.", body = "The shiny one 'looks' freezing: polished metal barely glows, it mirrors the cool room instead." });
+            Add(new Shot { dur = 3.5f, pos = new Vector3(-17.5f, 1.4f, -1.4f), look = hidden,
+                title = "A wall and a window.", body = "Behind each one: a 120 °C block." });
+            Add(new Shot { dur = 5.5f, thermal = true, mode = Black, pos = new Vector3(-17.5f, 1.4f, -1.2f), look = hidden,
+                title = "BLACK HOT: ...nothing.", body = "Hot is dark in this palette – and there is no dark. Walls AND glass are opaque to thermal. No X-ray vision, sorry." });
+
+            // ---- 2. smoke search (FIRE mode = what real firefighters use)
+            Add(new Shot { dur = 5f, cut = true, pos = doorB, look = new Vector3(-9f, 1.1f, 2f),
+                chapter = "2 · SMOKE", title = "A flat full of smoke.", body = "Somewhere in here is one person. Can you see them? No. Neither can we." });
+            Add(new Shot { dur = 5f, thermal = true, pos = new Vector3(-13.6f, 1.7f, -1.2f), look = new Vector3(-9.5f, 0.6f, 2.5f), fov = 60f,
+                title = "FIRE MODE: smoke? What smoke.", body = "Long-wave infrared goes straight through it. Suddenly: suspects." });
+            Add(new Shot { dur = 5f, thermal = true, pos = new Vector3(-11f, 1.6f, -3.6f), look = P(soup, 0.1f),
                 title = "Suspect #1  ·  160 °C", body = "Way too hot to be a human. It's soup. Someone left the soup on." });
-            Add(new Shot { dur = 5.5f, thermal = true, pos = new Vector3(-10.8f, 1.5f, 0.2f), look = P(pizza),
+            Add(new Shot { dur = 5f, thermal = true, pos = new Vector3(-10.8f, 1.5f, 0.2f), look = P(pizza),
                 title = "Suspect #2  ·  ~70 °C, flat, round", body = "That is a pizza. Somebody was having a lovely evening." });
-            Add(new Shot { dur = 6.5f, thermal = true, pos = new Vector3(-12.2f, 1.6f, 3.4f), look = P(mannequin, 1.1f),
+            Add(new Shot { dur = 5.5f, thermal = true, pos = new Vector3(-12.2f, 1.6f, 3.4f), look = P(mannequin, 1.1f),
                 title = "Suspect #3  ·  human-shaped, warm", body = "Warmed up by the radiator. Made of plastic. Zero pulse. Very convincing." });
-            Add(new Shot { dur = 5.5f, thermal = true, pos = new Vector3(-8.6f, 1.6f, 1.2f), look = new Vector3(-7.5f, 0.7f, 4.6f),
-                title = "Behind the sofa...", body = "Thermal can't see through sofas, walls or even glass. Luckily, this one is bad at hiding." });
-            Add(new Shot { dur = 6.5f, thermal = true, pos = new Vector3(-7.6f, 2.35f, 3.9f), look = P(civilian, 0.6f),
+            Add(new Shot { dur = 6f, thermal = true, pos = new Vector3(-7.6f, 2.35f, 3.9f), look = P(civilian, 0.6f),
                 title = "FOUND  ·  34 °C", body = "Real human. Breathing. Mildly annoyed you checked the pizza first.",
-                start = () => Invoke(nameof(PingNow), 2.2f) });
+                start = () => Invoke(nameof(PingNow), 2f) });
+            Add(new Shot { dur = 4.5f, thermal = true, mode = Iron, pos = new Vector3(-7.9f, 2.2f, 3.4f), look = P(civilian, 0.6f),
+                title = "Same person, IRONBOW.", body = "Purple = cool, yellow = warm. Great for showing off, worse for fast searching." });
 
-            // ---- 2. mirrors
+            // ---- 3. mirrors
             Vector3 cPos = new Vector3(-3f, 1.65f, 0.8f);
-            Add(new Shot { dur = 7f, cut = true, thermal = true, pos = cPos, look = P(mirror), fov = 48f,
-                chapter = "2 · MIRRORS LIE", title = "Two firefighters?!", body = "One in the room... and one walking around INSIDE the wall?!" });
-            Add(new Shot { dur = 6f, thermal = true, pos = cPos + new Vector3(0.8f, 0f, -0.6f), look = P(patrol, 1.1f), fov = 55f,
+            Add(new Shot { dur = 6.5f, cut = true, thermal = true, mode = White, pos = cPos, look = P(mirror), fov = 48f,
+                chapter = "3 · MIRRORS LIE", title = "Two firefighters?!", body = "One in the room... and one walking around INSIDE the wall?!" });
+            Add(new Shot { dur = 5.5f, thermal = true, mode = White, pos = cPos + new Vector3(0.8f, 0f, -0.6f), look = P(patrol, 1.1f), fov = 55f,
                 title = "...nope. Reflection.", body = "Polished metal reflects heat like a mirror. That's just Gary, pacing." });
 
-            // ---- 3. hidden fire
+            // ---- 4. hidden fire: discover, open, put out, watch it cool
             Vector3 dPos = new Vector3(10f, 1.6f, 0.4f);
-            Add(new Shot { dur = 4f, cut = true, pos = dPos, look = P(closetWall),
-                chapter = "3 · THE WALL IS HOT", title = "A perfectly normal wall.", body = "Nothing to see here." });
-            Add(new Shot { dur = 6f, thermal = true, pos = dPos + new Vector3(0f, 0f, 0.8f), look = P(closetWall),
-                title = "A perfectly normal, boiling-hot wall.", body = "Walls should not be hotter than the soup. Something is burning behind it." });
-            Add(new Shot { dur = 7.5f, thermal = true, pos = new Vector3(14.6f, 1.6f, 6.0f), look = P(fire, 0.7f),
-                title = "Open the side door...", body = "There it is. Over 150 °C the screen paints yellow → orange → red, and switches to LO SENS.",
+            Add(new Shot { dur = 3.5f, cut = true, pos = dPos, look = P(closetWall),
+                chapter = "4 · THE WALL IS HOT", title = "A perfectly normal wall.", body = "Nothing to see here." });
+            Add(new Shot { dur = 5.5f, thermal = true, mode = Iron, pos = dPos + new Vector3(0f, 0f, 0.8f), look = P(closetWall),
+                title = "IRONBOW: a boiling-hot wall.", body = "The inspector's palette. A glowing patch = fire behind it. Walls should not be hotter than soup." });
+            Add(new Shot { dur = 6.5f, thermal = true, pos = new Vector3(14.6f, 1.6f, 6.0f), look = P(fire, 0.7f),
+                title = "Open the side door → LOW SENS", body = "FIRE MODE paints >150 °C yellow → orange → red and switches to low sensitivity on its own.",
                 start = () => { if (closetDoor) closetDoor.SetOpen(true); } });
+            Add(new Shot { dur = 7f, thermal = true, mode = Iron, pos = dPos + new Vector3(0f, 0f, 1.2f), look = P(closetWall),
+                title = "Fire out. Wall gets a shower.", body = "Watch it cool down live – the hot patch shrinks as the water soaks in.",
+                tick = Hose });
 
-            // ---- 4. palettes + auto range
+            // ---- 5. range: auto vs manual
             Vector3 ePos = new Vector3(18.3f, 1.65f, -0.6f);
-            Add(new Shot { dur = 9f, cut = true, thermal = true, pos = ePos, look = P(dummy, 1f),
-                chapter = "4 · PICK A LOOK", title = "One dummy, four palettes.", body = "Fire · white-hot · black-hot · ironbow. Same data, different paint.",
-                palette = t => (ThermalCameraController.TicMode)(Mathf.FloorToInt(t / 2.2f) % 4) });
-            Add(new Shot { dur = 7.5f, thermal = true, pos = ePos + new Vector3(1.2f, 0f, 0.2f), look = Vector3.Lerp(P(dummy, 1f), P(furnace, 1f), 0.5f), fov = 62f,
-                title = "Now open the furnace.", body = "Auto range stretches to fit 500 °C – and the dummy fades to grey. Real cameras do this too.",
+            Vector3 both = Vector3.Lerp(P(dummy, 1f), P(furnace, 1f), 0.5f);
+            Add(new Shot { dur = 7f, cut = true, thermal = true, pos = ePos, look = P(dummy, 1f),
+                chapter = "5 · RANGE", title = "One dummy, four palettes.", body = "Fire · white-hot · black-hot · ironbow. Same data, different paint.",
+                palette = t => (ThermalCameraController.TicMode)(Mathf.FloorToInt(t / 1.75f) % 4) });
+            Add(new Shot { dur = 6.5f, thermal = true, pos = ePos + new Vector3(1.2f, 0f, 0.2f), look = both, fov = 62f,
+                title = "AUTO: open the furnace...", body = "Range stretches to fit 500 °C – and the dummy fades into grey mush.",
                 start = () => { if (furnaceDoor) furnaceDoor.SetOpen(true); } });
+            Add(new Shot { dur = 6.5f, thermal = true, mode = Iron, range = 3, manual = new Vector2(20f, 38f), pos = ePos + new Vector3(1.2f, 0f, 0.2f),
+                look = both, fov = 62f,
+                title = "MANUAL 20–38 °C: dummy's back!", body = "You pick the window. The furnace just clips to white – it's the person you care about." });
 
             Add(new Shot { dur = 7f, black = true, cut = true, pos = ePos, look = P(dummy, 1f),
                 title = "FLAME & BLAME", body = "Find people. Not pizza.\n\nR – watch again" });
         }
 
+        void Hose(float dt)
+        {
+            if (fire && fire.TryGetComponent(out FireSource fs)) fs.Extinguish(fs.maxHealth * dt * 0.5f);
+            if (!wallPanels) return;
+            foreach (var b in wallPanels.GetComponentsInChildren<ThermalBody>()) b.ApplyWater(0.5f * dt, b.transform.position);
+        }
+
         void Add(Shot s) => _shots.Add(s);
+
+        /// Debug/recording: jump straight to shot i (keeps story state such as opened doors from earlier shots only if they ran).
+        public void JumpTo(int i) { _i = Mathf.Clamp(i, 0, _shots.Count - 1) - 1; Next(); _fromPos = _shots[_i].pos; _fromLook = _shots[_i].look; _fromFov = _shots[_i].fov; }
 
         void PingNow() { if (tic) tic.Ping(); }
 
@@ -127,7 +165,7 @@ namespace FlameAndBlame.Gameplay
                 if (on != tic.Equipped) tic.SetEquipped(on);
                 tic.ForceAim = on;
                 tic.SetMode(s.mode);
-                tic.SetRangeMode(0);
+                if (s.range == 3) tic.SetManualRange(s.manual.x, s.manual.y); else tic.SetRangeMode(s.range);
             }
             s.start?.Invoke();
         }
@@ -162,6 +200,7 @@ namespace FlameAndBlame.Gameplay
             cam.fieldOfView = Mathf.Lerp(_fromFov, s.fov, u);
 
             if (s.palette != null && tic) { var m = s.palette(_t); if (m.HasValue) tic.SetMode(m.Value); }
+            s.tick?.Invoke(Time.deltaTime);
 
             // the TIC raises the sensor from its owner's "eye" (owner position + 1.62 m up, 0.25 m forward)
             if (tic)
@@ -180,6 +219,7 @@ namespace FlameAndBlame.Gameplay
             _body = new GUIStyle(GUI.skin.label) { fontSize = 19, alignment = TextAnchor.MiddleCenter, wordWrap = true, normal = { textColor = new Color(1f, 1f, 1f, 0.9f) } };
             _chapter = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, normal = { textColor = HudStyle.Accent } };
             _card = new GUIStyle(_title) { fontSize = 64 };
+            _chapterC = new GUIStyle(_chapter) { alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.white } };
             _cardSub = new GUIStyle(_body) { fontSize = 24 };
             _hint = new GUIStyle(GUI.skin.label) { fontSize = 11, alignment = TextAnchor.MiddleRight, normal = { textColor = new Color(1, 1, 1, 0.45f) } };
         }
@@ -218,6 +258,7 @@ namespace FlameAndBlame.Gameplay
             if (!string.IsNullOrEmpty(s.chapter) || ChapterOf(_i) != null)
                 GUI.Label(new Rect(24, bar * 0.5f - 12, 600, 24), ChapterOf(_i), _chapter);
             GUI.Label(new Rect(0, bar * 0.5f - 10, W - 24, 20), "SPACE skip · R replay · H captions", _hint);
+            if (s.thermal && tic && tic.Equipped) ModeChip(new Rect(W * 0.5f - 170, bar * 0.5f - 17, 340, 34));
 
             // big chapter stamp for the first seconds of a chapter
             if (!string.IsNullOrEmpty(s.chapter) && _t < 2.2f)
@@ -236,6 +277,13 @@ namespace FlameAndBlame.Gameplay
             int n = Mathf.Clamp(Mathf.FloorToInt((_t - 0.7f) * 45f), 0, s.body.Length);
             GUI.Label(new Rect(W * 0.1f, H - bar + 30, W * 0.8f, bar - 34), s.body.Substring(0, n), _body);
             GUI.color = old;
+        }
+
+        void ModeChip(Rect r)
+        {
+            HudStyle.Panel(r, HudStyle.Accent);
+            string range = tic.Range == ThermalCameraController.RangeMode.Manual ? $"MANUAL {tic.RangeMin:0}–{tic.RangeMax:0} °C" : tic.LowSensitivity ? "AUTO · LOW SENS" : RangeLabel[(int)tic.Range];
+            GUI.Label(r, ModeLabel[(int)tic.Mode] + "   ·   " + range, _chapterC);
         }
 
         string ChapterOf(int i)
