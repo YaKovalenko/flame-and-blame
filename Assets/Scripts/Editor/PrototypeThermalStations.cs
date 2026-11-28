@@ -118,9 +118,7 @@ namespace FlameAndBlame.EditorTools
             }
 
             // existing people/objects in the house get their own spots
-            var civ = GameObject.Find("Civilian");
-            if (civ) Add(civ.transform, "FIND THE PERSON", "F",
-                "Smoke hides people from your eyes, not from the camera. A warm human shape that moves = a real person. Grab with F and carry them to the green zone outside.");
+            // (no rescue hint: the person in the house is just there to be found with the camera)
             var man = GameObject.Find("Mannequin");
             if (man)
             {

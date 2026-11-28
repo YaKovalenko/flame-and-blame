@@ -122,6 +122,8 @@ namespace FlameAndBlame.Gameplay
         public static string StepLabel = "";
         /// Show the rotating "try this" ideas (free play only).
         public static bool ShowIdeas = true;
+        /// Hides the objective card (and the rest of this HUD) – e.g. while a centred tutorial is on screen.
+        public static bool HideCard;
 
         static readonly (string key, string what)[] AllControls =
         {
@@ -135,6 +137,7 @@ namespace FlameAndBlame.Gameplay
         void OnGUI()
         {
             if (Event.current.type != EventType.Repaint && Event.current.type != EventType.Layout) return;
+            if (HideCard) return;
 
             // 1) one objective card, top-left
             bool alarm = _pass && _pass.IsActive;

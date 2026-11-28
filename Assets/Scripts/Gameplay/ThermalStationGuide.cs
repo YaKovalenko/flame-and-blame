@@ -29,7 +29,7 @@ namespace FlameAndBlame.Gameplay
         Station _current;
 
         void OnEnable() { MissionGuide.Override = Step; MissionGuide.ShowIdeas = false; }
-        void OnDisable() { if (MissionGuide.Override == (MissionGuide.StepProvider)Step) MissionGuide.Override = null; }
+        void OnDisable() { MissionGuide.HideCard = false; if (MissionGuide.Override == (MissionGuide.StepProvider)Step) MissionGuide.Override = null; }
 
         void Start() { if (player) _tic = player.GetComponent<ThermalCameraController>(); }
 
@@ -47,65 +47,123 @@ namespace FlameAndBlame.Gameplay
             return best;
         }
 
+        // ------------------------------------------------------------ quick tutorial, then free exploration
+        // Each step completes on the real action (nothing to click through). Once done, only the spot hints remain.
+        int _tut;
+        Vector3 _startPos;
+        ThermalCameraController.TicMode _startMode;
+        ThermalCameraController.RangeMode _startRange;
+        float _tutDoneAt = -1f;
+
+        static readonly (string title, string key, string text)[] Tutorial =
+        {
+            ("MOVE", "WASD", "Walk with WASD, look around with the mouse. Shift = run."),
+            ("TAKE OUT THE THERMAL CAMERA", "C", "Press C. The camera hangs at your chest – press C again any time to put it away."),
+            ("LOOK THROUGH IT", "RMB", "Hold the right mouse button to raise the camera. The big number top-left is the temperature in the small centre box."),
+            ("CHANGE THE PALETTE", "X", "While looking (RMB), press X: FIRE → BLACK HOT → IRONBOW. Same heat, different colours."),
+            ("CHANGE THE RANGE", "WHEEL", "Scroll the mouse wheel: AUTO → HIGH → LOW → MANUAL. In MANUAL, [ ] move and - = widen the window."),
+            ("MARK A HOT SPOT", "MMB", "Aim at something warm and click the middle mouse button: a temperature tag stays in the world."),
+        };
+
+        bool TutorialStepDone(int i)
+        {
+            if (!_tic) return true;
+            switch (i)
+            {
+                case 0: { var kb = UnityEngine.InputSystem.Keyboard.current; return kb != null && (kb.wKey.isPressed || kb.aKey.isPressed || kb.sKey.isPressed || kb.dKey.isPressed); }
+                case 1: return _tic.Equipped;
+                case 2: return _tic.Aiming;
+                case 3: return _tic.Mode != _startMode;
+                case 4: return _tic.Range != _startRange;
+                default: return FindFirstObjectByType<ThermalPing>() != null;
+            }
+        }
+
         bool Step(out string title, out string key, out string text, out Vector3? arrow, out string arrowLabel)
         {
             arrow = null; arrowLabel = null;
-            int seen = 0; foreach (var s in stations) if (s.visited) seen++;
+            if (_tut == 0 && _startPos == Vector3.zero && player) { _startPos = player.position; if (_tic) { _startMode = _tic.Mode; _startRange = _tic.Range; } }
+
+            // tutorial
+            while (_tut < Tutorial.Length && TutorialStepDone(_tut))
+            {
+                _tut++;
+                if (_tic && _tut == 3) _startMode = _tic.Mode;   // palette counts only once the camera is up
+                if (_tic && _tut == 4) _startRange = _tic.Range;
+            }
+            if (_tut < Tutorial.Length)
+            {
+                MissionGuide.StepLabel = "";
+                (title, key, text) = Tutorial[_tut];
+                return true;
+            }
+            if (_tutDoneAt < 0f) _tutDoneAt = Time.time;
+
+            // free exploration: hint of the spot you're standing at
             var near = Nearest(out float dist);
             if (near != null && dist <= near.radius)
             {
                 near.visited = true;
                 _current = near;
-                MissionGuide.StepLabel = $"SPOT {System.Array.IndexOf(stations, near) + 1} / {stations.Length}";
+                MissionGuide.StepLabel = "THERMAL CAMERA";
                 title = near.title; key = near.key; text = near.text;
                 return true;
             }
             _current = null;
-            MissionGuide.StepLabel = $"THERMAL COURSE · {seen}/{stations.Length} spots seen";
-            if (_tic && !_tic.Equipped) { title = "THERMAL CAMERA"; key = "C"; text = intro; return true; }
-            title = "FIND THE NUMBERED SPOTS"; key = "RMB";
-            text = "Hold RMB to look through the camera. X changes palette, mouse wheel changes range. Walk to an orange number for an explanation.";
-            // point to the closest spot not yet seen
-            Station next = null; float nd = float.MaxValue;
-            foreach (var s in stations)
-            {
-                if (s.visited || !s.anchor) continue;
-                float d = (s.anchor.position - player.position).sqrMagnitude;
-                if (d < nd) { nd = d; next = s; }
-            }
-            if (next != null) { arrow = next.anchor.position; arrowLabel = $"SPOT {System.Array.IndexOf(stations, next) + 1}"; }
+            MissionGuide.StepLabel = Time.time - _tutDoneAt < 6f ? "TUTORIAL COMPLETE" : "THERMAL CAMERA";
+            title = "EXPLORE THE HOUSE"; key = "RMB";
+            text = "Go inside. Each orange number is a test spot – stand next to it and the hint appears here. Any order, as long as you like.";
             return true;
         }
 
-        // numbered markers over every spot (only when on screen and reasonably close)
+        // centred quick tutorial (bottom-centre, below the thermal image so it never covers it); no world markers
+        GUIStyle _tTitle, _tText, _tSmall;
+
         void OnGUI()
         {
-            var cam = Camera.main;
-            if (!cam || stations == null || ThermalCameraController.LocalAiming) return; // markers off while looking through the camera
-            if (_num == null)
+            bool tutorial = _tut < Tutorial.Length;
+            MissionGuide.HideCard = tutorial;
+            if (!tutorial)
             {
-                _num = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.black } };
-                _lbl = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperCenter, normal = { textColor = Color.white } };
+                if (_tutDoneAt > 0f && Time.time - _tutDoneAt < 3f) DrawPanel("TUTORIAL COMPLETE", "", "Now go into the house and try everything. Hints appear in the top-left corner.", Tutorial.Length, Mathf.Clamp01((3f - (Time.time - _tutDoneAt)) / 0.5f));
+                return;
+            }
+            var (title, key, text) = Tutorial[_tut];
+            DrawPanel(title, key, text, _tut, 1f);
+        }
+
+        void DrawPanel(string title, string key, string text, int done, float alpha)
+        {
+            if (_tTitle == null)
+            {
+                _tTitle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, normal = { textColor = Color.white } };
+                _tText = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true, alignment = TextAnchor.UpperLeft, normal = { textColor = new Color(1, 1, 1, 0.9f) } };
+                _tSmall = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, normal = { textColor = new Color(1, 1, 1, 0.55f) } };
             }
             var old = GUI.color;
-            for (int i = 0; i < stations.Length; i++)
+            float W = Screen.width, H = Screen.height, w = Mathf.Min(760f, W - 40f), h = 150f;
+            var r = new Rect((W - w) * 0.5f, H - h - 34f, w, h);
+            GUI.color = new Color(1, 1, 1, alpha);
+            HudStyle.Panel(r, HudStyle.Accent);
+            GUI.Label(new Rect(r.x + 22, r.y + 10, 300, 20), done < Tutorial.Length ? $"QUICK TUTORIAL · {done + 1} / {Tutorial.Length}" : "QUICK TUTORIAL", _tSmall);
+            // progress pips
+            for (int i = 0; i < Tutorial.Length; i++)
             {
-                var s = stations[i];
-                if (!s.anchor) continue;
-                Vector3 w = s.anchor.position + Vector3.up * 2.1f;
-                float d = Vector3.Distance(cam.transform.position, w);
-                if (d > 22f) continue;
-                Vector3 sp = cam.WorldToScreenPoint(w);
-                if (sp.z <= 0f) continue;
-                float y = Screen.height - sp.y;
-                float a = Mathf.Clamp01((22f - d) / 6f) * (s == _current ? 1f : 0.85f);
-                float r = s == _current ? 20f : 15f;
-                GUI.color = s.visited ? new Color(0.55f, 0.55f, 0.55f, a) : new Color(1f, 0.6f, 0.1f, a);
-                GUI.DrawTexture(new Rect(sp.x - r, y - r, r * 2, r * 2), Texture2D.whiteTexture);
-                GUI.color = new Color(1, 1, 1, a);
-                GUI.Label(new Rect(sp.x - r, y - r, r * 2, r * 2), (i + 1).ToString(), _num);
-                if (d < 9f) GUI.Label(new Rect(sp.x - 120, y + r + 2, 240, 20), s.title, _lbl);
+                GUI.color = new Color(1, 1, 1, alpha) * (i < done ? HudStyle.Good : i == done ? HudStyle.Accent : new Color(1, 1, 1, 0.25f));
+                GUI.DrawTexture(new Rect(r.xMax - 22 - (Tutorial.Length - i) * 22, r.y + 16, 16, 6), Texture2D.whiteTexture);
             }
+            GUI.color = new Color(1, 1, 1, alpha);
+            float tx = r.x + 22;
+            if (!string.IsNullOrEmpty(key))
+            {
+                var kr = new Rect(tx, r.y + 40, Mathf.Max(54, key.Length * 15 + 20), 38);
+                GUI.color = new Color(1, 1, 1, alpha); GUI.DrawTexture(kr, Texture2D.whiteTexture);
+                var ks = new GUIStyle(_tTitle) { alignment = TextAnchor.MiddleCenter, fontSize = 20, normal = { textColor = Color.black } };
+                GUI.Label(kr, key, ks);
+                tx = kr.xMax + 16;
+            }
+            GUI.Label(new Rect(tx, r.y + 40, r.xMax - tx - 20, 38), title, _tTitle);
+            GUI.Label(new Rect(r.x + 22, r.y + 88, w - 44, h - 92), text, _tText);
             GUI.color = old;
         }
 

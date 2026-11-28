@@ -62,9 +62,10 @@ namespace FlameAndBlame.EditorTools
             BuildBrigade(incident, houseB);
             // (town-wide fires removed: the demo focuses on the burning house and the thermal camera)
 
-            var spawn = new Vector3(houseB.center.x - 16f, 0.05f, -2.2f);
+            // start right in front of the forced-open garage, facing the house: the course is the first thing you see
+            var spawn = new Vector3(houseB.center.x, 0.05f, houseB.max.z + 4.5f);
             var animCtrl = FirefighterFPSceneBuilder.BuildAnimatorController();
-            var player = PassShakeDemoBuilder.CreatePlayer(spawn, 90f, animCtrl);
+            var player = PassShakeDemoBuilder.CreatePlayer(spawn, 180f, animCtrl);
             // (no AI teammate here: this scene is the thermal camera playground)
 
             AddMissingColliders(town);
@@ -84,10 +85,14 @@ namespace FlameAndBlame.EditorTools
             search.position = new Vector3(houseB.center.x, 1f, houseB.max.z);
             DemoPolish.Apply(player, zone, hoseArea, search, "THERMAL CAMERA DEMO");
             PrototypeThermalStations.Build(incident, houseB, player);
+            BuildBoundary(incident, houseB);
 
             // everything stands on what is below it (sidewalks, curbs, house floor) – no hovering, no sinking
             Transform F(string n) => GameObject.Find(n)?.transform;
             int snapped = SnapToGround(F("FireBrigade"), F("Equipment"), F("RescueTargets"), F("Cordon"), F("StreetProps"), F("Greenery"), F("TownFires"), F("BurnedGarden"));
+            // the thermal course: every prop of every spot sits on the floor / table below it
+            var course = F("ThermalCourse");
+            if (course) { snapped += SnapToGround(course); foreach (Transform spot in course) snapped += SnapToGround(spot); }
             Debug.Log($"[FirefighterProto] snapped to ground: {snapped}");
             BakeNavMesh();
 
@@ -427,6 +432,30 @@ namespace FlameAndBlame.EditorTools
             return moved;
         }
 
+        /// Glass-like invisible walls (faint sheen) around the house and the street in front of it, so the player stays
+        /// in the demo area. Ignored by the thermal camera and by heat simulation.
+        static void BuildBoundary(Transform incident, Bounds hb)
+        {
+            var root = Group("PlayAreaBoundary", incident);
+            var m = PassShakeDemoBuilder.Mat("M_Boundary", new Color(0.6f, 0.85f, 1f, 0.07f));
+            m.SetFloat("_Surface", 1f); m.SetOverrideTag("RenderType", "Transparent");
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.renderQueue = 3000;
+            m.SetFloat("_Smoothness", 0.95f); m.SetFloat("_Metallic", 0.2f);
+            float x0 = hb.min.x - 4f, x1 = hb.max.x + 4f, z0 = hb.min.z - 0.4f, z1 = hb.max.z + 9f, h = 4f, t = 0.08f;
+            void Wall(string n, Vector3 c, Vector3 s)
+            {
+                var w = PassShakeDemoBuilder.Box(n, c, s, m, root);
+                w.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                w.AddComponent<FlameAndBlame.Thermal.ThermalIgnore>();
+                w.layer = 2; // Ignore Raycast: the camera rig and grab checks look through it
+            }
+            Wall("Boundary_N", new Vector3((x0 + x1) / 2f, h / 2f, z1), new Vector3(x1 - x0, h, t));
+            Wall("Boundary_S", new Vector3((x0 + x1) / 2f, h / 2f, z0), new Vector3(x1 - x0, h, t));
+            Wall("Boundary_W", new Vector3(x0, h / 2f, (z0 + z1) / 2f), new Vector3(t, h, z1 - z0));
+            Wall("Boundary_E", new Vector3(x1, h / 2f, (z0 + z1) / 2f), new Vector3(t, h, z1 - z0));
+        }
+
         static void BuildFires(Transform incident, Bounds hb)
         {
             var fires = Group("Fires", incident);
@@ -592,13 +621,13 @@ namespace FlameAndBlame.EditorTools
             Debug.Log($"[FirefighterProto] rescue spots found: {spots.Count}");
 
             // rescue zone on the street next to the crew van
-            var zoneVis = PassShakeDemoBuilder.Box("RescueZone", new Vector3(hb.min.x - 12f, 0.06f, -2.4f), new Vector3(4f, 0.04f, 4f),
+            var zoneVis = PassShakeDemoBuilder.Box("RescueZone", new Vector3(hb.min.x - 1.5f, 0.06f, hb.max.z + 5f), new Vector3(3f, 0.04f, 3f),
                 PassShakeDemoBuilder.Mat("M_RescueZone", new Color(0.2f, 0.75f, 0.3f)), incident);
             Object.DestroyImmediate(zoneVis.GetComponent<Collider>());
             var trig = new GameObject("RescueZoneTrigger");
             trig.transform.SetParent(incident);
             trig.transform.position = zoneVis.transform.position + Vector3.up;
-            trig.AddComponent<BoxCollider>().size = new Vector3(4f, 2f, 4f);
+            trig.AddComponent<BoxCollider>().size = new Vector3(3f, 2f, 3f);
             // (no giant floating label: the guide arrow and the green pad mark the rescue zone)
             return trig.AddComponent<RescueZone>();
         }
