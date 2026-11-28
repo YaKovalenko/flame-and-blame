@@ -2,16 +2,12 @@ using UnityEngine;
 
 namespace FlameAndBlame.Smoke
 {
-    /// <summary>
-    /// Hinged door or sliding window. Animates towards its target; OpenFraction is the real current state,
-    /// so a door that is half-way open lets half the smoke through. Kinematic Rigidbody so it pushes props.
-    /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class InteractiveDoor : MonoBehaviour, IOpenable, IInteractable
     {
         public enum Kind { Hinged, Sliding }
+
         public Kind kind = Kind.Hinged;
-        [Tooltip("Hinged: open angle (deg). Sliding: travel along local X (m).")]
         public float openAmount = 100f;
         public float speed = 1.6f;
         public bool startOpen;
@@ -52,19 +48,23 @@ namespace FlameAndBlame.Smoke
 
         void Apply()
         {
+            float amount = openAmount * Smooth(_current);
+            if (kind == Kind.Hinged) ApplyRotation(_closedRot * Quaternion.Euler(0f, amount, 0f));
+            else ApplyPosition(_closedPos + _closedRot * Vector3.right * amount);
+        }
+
+        void ApplyRotation(Quaternion local)
+        {
+            if (!Application.isPlaying) { transform.localRotation = local; return; }
             var parent = transform.parent;
-            if (kind == Kind.Hinged)
-            {
-                Quaternion local = _closedRot * Quaternion.Euler(0f, openAmount * Smooth(_current), 0f);
-                Quaternion world = parent ? parent.rotation * local : local;
-                if (Application.isPlaying) _rb.MoveRotation(world); else transform.localRotation = local;
-            }
-            else
-            {
-                Vector3 local = _closedPos + _closedRot * Vector3.right * (openAmount * Smooth(_current));
-                Vector3 world = parent ? parent.TransformPoint(local) : local;
-                if (Application.isPlaying) _rb.MovePosition(world); else transform.localPosition = local;
-            }
+            _rb.MoveRotation(parent ? parent.rotation * local : local);
+        }
+
+        void ApplyPosition(Vector3 local)
+        {
+            if (!Application.isPlaying) { transform.localPosition = local; return; }
+            var parent = transform.parent;
+            _rb.MovePosition(parent ? parent.TransformPoint(local) : local);
         }
 
         static float Smooth(float t) => t * t * (3f - 2f * t);

@@ -1,12 +1,9 @@
+using FlameAndBlame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace FlameAndBlame.Smoke
 {
-    /// <summary>
-    /// Local-player input for environment objects (doors, windows, fans, smoke machine): G toggles the nearest one in front.
-    /// Shows a one-line prompt. Other systems (AI, tests) can call IInteractable.Interact directly.
-    /// </summary>
     public class EnvironmentInteractor : MonoBehaviour
     {
         [SerializeField] float range = 2f;
@@ -42,7 +39,7 @@ namespace FlameAndBlame.Smoke
         void LateUpdate()
         {
             if (_current == null || (_current is Object o && !o)) return;
-            FlameAndBlame.Gameplay.HudStyle.OfferPrompt(20, "G", _current.Prompt);
+            HudStyle.OfferPrompt(20, "G", _current.Prompt);
         }
     }
 }

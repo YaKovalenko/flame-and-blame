@@ -2,10 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Pass
 {
-    /// <summary>
-    /// A Rigidbody that can be picked up by a HeldObjectHolder. The joint settings decide how it
-    /// follows the hands; mass does the rest (heavy items lag and swing slower, light items flail).
-    /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class Grabbable : MonoBehaviour, IShakeReactive
     {
@@ -45,7 +41,6 @@ namespace FlameAndBlame.Pass
         public void OnShake(in ShakeContext c)
         {
             if (!c.Attached) { Body.AddForceAtPosition(Vector3.ClampMagnitude(c.Direction * c.Strength * shakeImpulse, shakeImpulse), c.Point, ForceMode.Impulse); return; }
-            // swing: push the far end of the item, so it rotates around the grip
             Vector3 farEnd = Body.worldCenterOfMass + (Body.worldCenterOfMass - transform.TransformPoint(gripPoint));
             Body.AddForceAtPosition(c.Direction * (c.Strength * shakeImpulse), farEnd, ForceMode.Impulse);
         }

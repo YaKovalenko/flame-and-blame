@@ -2,10 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Smoke
 {
-    /// <summary>
-    /// A well-mixed air volume (axis-aligned box) holding combustion smoke and steam concentrations.
-    /// Concentrations are in "density units" (≈ optical thickness per metre before extinction scaling).
-    /// </summary>
     public class SmokeRoom : MonoBehaviour
     {
         public Vector3 size = new Vector3(8f, 3f, 6f);
@@ -16,10 +12,8 @@ namespace FlameAndBlame.Smoke
         [Range(0f, 3f)] public float smoke;
         [Range(0f, 3f)] public float steam;
 
-        /// Smoothed values for visuals (sim runs at a few Hz).
         public float SmokeVisual { get; private set; }
         public float SteamVisual { get; private set; }
-        /// Net airflow through this room's openings (m/s-ish), for particle drift and debug.
         public Vector3 Airflow { get; internal set; }
 
         public float Volume => Mathf.Max(0.1f, size.x * size.y * size.z);

@@ -2,9 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Thermal
 {
-    /// <summary>
-    /// Shared thermal behaviour of a surface type (wood, metal, glass, gear...). Gameplay-oriented, not physical units.
-    /// </summary>
     [CreateAssetMenu(menuName = "Flame And Blame/Thermal Material Profile", fileName = "ThermalProfile")]
     public class ThermalMaterialProfile : ScriptableObject
     {

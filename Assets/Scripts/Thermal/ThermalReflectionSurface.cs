@@ -2,12 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Thermal
 {
-    /// <summary>
-    /// Marks a flat ThermalBody (glass, polished metal) as a planar thermal mirror.
-    /// Thermal cameras render a small mirrored thermal view for it and the surface shows
-    /// emissivity × own temperature + reflectivity × mirrored scene – so your own warm silhouette shows up in the glass
-    /// ("thermal ghost"), moves with you and disappears when you step aside. Deterministic, no ray tracing.
-    /// </summary>
     [RequireComponent(typeof(ThermalBody))]
     public class ThermalReflectionSurface : MonoBehaviour
     {
@@ -19,7 +13,6 @@ namespace FlameAndBlame.Thermal
         public Vector3 Normal => transform.TransformDirection(localNormal).normalized;
         public Vector3 Point => transform.position;
 
-        /// Reflection matrix across the surface plane.
         public Matrix4x4 ReflectionMatrix
         {
             get
@@ -34,7 +27,6 @@ namespace FlameAndBlame.Thermal
             }
         }
 
-        /// True if a point is on the reflective side.
         public bool InFront(Vector3 p) => Vector3.Dot(p - Point, Normal) > 0.01f;
     }
 }

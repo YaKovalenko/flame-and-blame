@@ -4,8 +4,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Gameplay
 {
-    /// Dev helper: saves the next fully rendered frame (3D + OnGUI) as PNG. Works while the editor is unfocused,
-    /// unlike ScreenCapture.CaptureScreenshot, which waits for a Game view repaint.
     public class FrameGrab : MonoBehaviour
     {
         public static void Grab(string path)

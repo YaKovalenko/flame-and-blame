@@ -3,13 +3,6 @@ using UnityEngine.InputSystem;
 
 namespace FlameAndBlame.Pass
 {
-    /// <summary>
-    /// Translates local input into firefighter commands. No PASS logic lives here.
-    /// Actions are serialized InputActions, so bindings can be edited in the Inspector;
-    /// defaults are added only when an action has no bindings.
-    /// Interact (F): release grip/held item, else grab a teammate with an active PASS, else grab a nearby item,
-    /// else grab any teammate in front.
-    /// </summary>
     public class PassInputAdapter : MonoBehaviour
     {
         [SerializeField] PassController pass;

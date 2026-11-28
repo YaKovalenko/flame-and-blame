@@ -1,9 +1,8 @@
-using FlameAndBlame.Pass;
+using FlameAndBlame.Core;
 using UnityEngine;
 
 namespace FlameAndBlame.Gameplay
 {
-    /// Living fire: light flicker + rising embers, both scaled by the fire's health; dark when out.
     [RequireComponent(typeof(FireSource))]
     public class FireFlicker : MonoBehaviour
     {
@@ -22,16 +21,14 @@ namespace FlameAndBlame.Gameplay
         void Update()
         {
             float k = _fire.IsBurning ? _fire.health / Mathf.Max(1f, _fire.maxHealth) : 0f;
-            if (_light)
-            {
-                float n = Mathf.PerlinNoise(_seed, Time.time * 6f);
-                _light.intensity = _base * k * Mathf.Lerp(0.6f, 1.3f, n);
-            }
-            if (k > 0.05f && Time.time >= _nextEmber)
-            {
-                _nextEmber = Time.time + Mathf.Lerp(0.6f, 0.15f, k);
-                Fx.Burst(FxType.Embers, transform.position + Vector3.up * 0.4f, Vector3.up, 1 + Mathf.RoundToInt(k * 2f));
-            }
+            if (_light) _light.intensity = _base * k * Mathf.Lerp(0.6f, 1.3f, Mathf.PerlinNoise(_seed, Time.time * 6f));
+            if (k > 0.05f && Time.time >= _nextEmber) Ember(k);
+        }
+
+        void Ember(float k)
+        {
+            _nextEmber = Time.time + Mathf.Lerp(0.6f, 0.15f, k);
+            FxLibrary.Burst(FxType.Embers, transform.position + Vector3.up * 0.4f, Vector3.up, 1 + Mathf.RoundToInt(k * 2f));
         }
     }
 }

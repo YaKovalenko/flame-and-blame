@@ -2,7 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Pass
 {
-    /// Forwards trigger events from the child hit sensor to the PassTriggerSensor.
     public class PassHitRelay : MonoBehaviour
     {
         PassTriggerSensor _sensor;

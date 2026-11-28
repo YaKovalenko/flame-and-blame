@@ -1,79 +1,52 @@
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace FlameAndBlame.Thermal
 {
     public enum ThermalPaletteType { WhiteHot, BlackHot, Ironbow, Rainbow }
 
-    /// <summary>Temperature → colour lookup textures (256×1, generated once and shared).</summary>
     public static class ThermalPalette
     {
-        static Texture2D[] _cache;
+        const int Size = 256;
+
+        static readonly Color Black = new Color(0.02f, 0.02f, 0.02f);
+
+        static readonly Dictionary<ThermalPaletteType, (Color c, float t)[]> Keys = new Dictionary<ThermalPaletteType, (Color, float)[]>
+        {
+            { ThermalPaletteType.WhiteHot, new[] { (Black, 0f), (Color.white, 1f) } },
+            { ThermalPaletteType.BlackHot, new[] { (Color.white, 0f), (Black, 1f) } },
+            { ThermalPaletteType.Ironbow, new[] { (new Color(0.02f, 0f, 0.08f), 0f), (new Color(0.35f, 0.02f, 0.55f), 0.25f), (new Color(0.85f, 0.1f, 0.35f), 0.5f), (new Color(1f, 0.55f, 0.05f), 0.72f), (new Color(1f, 0.9f, 0.25f), 0.88f), (Color.white, 1f) } },
+            { ThermalPaletteType.Rainbow, new[] { (new Color(0f, 0f, 0.3f), 0f), (new Color(0f, 0.5f, 1f), 0.25f), (new Color(0f, 0.9f, 0.3f), 0.5f), (new Color(1f, 0.9f, 0f), 0.75f), (new Color(1f, 0.1f, 0f), 1f) } },
+        };
+
+        static readonly Dictionary<ThermalPaletteType, Texture2D> Cache = new Dictionary<ThermalPaletteType, Texture2D>();
 
         public static Texture2D Get(ThermalPaletteType type)
         {
-            if (_cache == null) _cache = new Texture2D[4];
-            int i = (int)type;
-            if (!_cache[i]) _cache[i] = Build(Gradient(type), type.ToString());
-            return _cache[i];
+            if (!Cache.TryGetValue(type, out var t) || !t) Cache[type] = t = Build(type);
+            return t;
         }
 
-        public static string Label(ThermalPaletteType type)
-        {
-            switch (type)
-            {
-                case ThermalPaletteType.WhiteHot: return "WHITE HOT";
-                case ThermalPaletteType.BlackHot: return "BLACK HOT";
-                case ThermalPaletteType.Ironbow: return "IRONBOW";
-                default: return "RAINBOW";
-            }
-        }
+        public static string Label(ThermalPaletteType type) => type == ThermalPaletteType.WhiteHot ? "WHITE HOT"
+            : type == ThermalPaletteType.BlackHot ? "BLACK HOT" : type.ToString().ToUpperInvariant();
 
-        static Gradient Gradient(ThermalPaletteType type)
+        static Gradient GradientFor(ThermalPaletteType type)
         {
             var g = new Gradient { mode = GradientMode.Blend };
-            var a = new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) };
-            switch (type)
-            {
-                case ThermalPaletteType.WhiteHot:
-                    g.SetKeys(new[] { new GradientColorKey(new Color(0.02f, 0.02f, 0.02f), 0f), new GradientColorKey(Color.white, 1f) }, a);
-                    break;
-                case ThermalPaletteType.BlackHot:
-                    g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.02f, 0.02f, 0.02f), 1f) }, a);
-                    break;
-                case ThermalPaletteType.Ironbow:
-                    g.SetKeys(new[]
-                    {
-                        new GradientColorKey(new Color(0.02f, 0f, 0.08f), 0f),
-                        new GradientColorKey(new Color(0.35f, 0.02f, 0.55f), 0.25f),
-                        new GradientColorKey(new Color(0.85f, 0.1f, 0.35f), 0.5f),
-                        new GradientColorKey(new Color(1f, 0.55f, 0.05f), 0.72f),
-                        new GradientColorKey(new Color(1f, 0.9f, 0.25f), 0.88f),
-                        new GradientColorKey(Color.white, 1f),
-                    }, a);
-                    break;
-                default:
-                    g.SetKeys(new[]
-                    {
-                        new GradientColorKey(new Color(0f, 0f, 0.3f), 0f),
-                        new GradientColorKey(new Color(0f, 0.5f, 1f), 0.25f),
-                        new GradientColorKey(new Color(0f, 0.9f, 0.3f), 0.5f),
-                        new GradientColorKey(new Color(1f, 0.9f, 0f), 0.75f),
-                        new GradientColorKey(new Color(1f, 0.1f, 0f), 1f),
-                    }, a);
-                    break;
-            }
+            var alpha = new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) };
+            g.SetKeys(Keys[type].Select(k => new GradientColorKey(k.c, k.t)).ToArray(), alpha);
             return g;
         }
 
-        static Texture2D Build(Gradient g, string name)
+        static Texture2D Build(ThermalPaletteType type)
         {
-            var t = new Texture2D(256, 1, TextureFormat.RGBA32, false, false)
-            {
-                name = "ThermalPalette_" + name, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
-                hideFlags = HideFlags.DontSave
-            };
-            for (int i = 0; i < 256; i++) t.SetPixel(i, 0, g.Evaluate(i / 255f));
-            t.Apply(false, false); // stays CPU-readable: the scale bar samples it
+            var g = GradientFor(type);
+            var t = new Texture2D(Size, 1, TextureFormat.RGBA32, false, false) { name = "ThermalPalette_" + type, hideFlags = HideFlags.DontSave };
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            for (int i = 0; i < Size; i++) t.SetPixel(i, 0, g.Evaluate(i / (Size - 1f)));
+            t.Apply(false, false);
             return t;
         }
     }

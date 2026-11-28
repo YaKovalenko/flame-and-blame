@@ -2,14 +2,10 @@ using UnityEngine;
 
 namespace FlameAndBlame.Thermal
 {
-    /// <summary>
-    /// A heat ping placed by a thermal-camera user: a world marker with the SAMPLED apparent temperature
-    /// (the camera's centre-spot reading), visible to everyone in normal vision for a while.
-    /// It tells teammates "something reads 37°C here" – never what it is. Pooled by ThermalCameraController.
-    /// </summary>
     public class ThermalPing : MonoBehaviour
     {
         [SerializeField] float lifetime = 20f;
+
         LineRenderer _beam;
         float _until, _temperature;
         string _label;
@@ -36,7 +32,8 @@ namespace FlameAndBlame.Thermal
             _until = Time.time + lifetime;
             gameObject.SetActive(true);
             Color c = ColorFor(temperature);
-            _beam.startColor = c; _beam.endColor = new Color(c.r, c.g, c.b, 0f);
+            _beam.startColor = c;
+            _beam.endColor = new Color(c.r, c.g, c.b, 0f);
         }
 
         static Color ColorFor(float t)
@@ -44,8 +41,7 @@ namespace FlameAndBlame.Thermal
             if (float.IsNaN(t)) return Color.white;
             if (t < 30f) return new Color(0.4f, 0.6f, 1f);
             if (t < 45f) return new Color(1f, 0.85f, 0.2f);
-            if (t < 100f) return new Color(1f, 0.5f, 0.1f);
-            return new Color(1f, 0.15f, 0.1f);
+            return t < 100f ? new Color(1f, 0.5f, 0.1f) : new Color(1f, 0.15f, 0.1f);
         }
 
         void Update()
@@ -61,11 +57,15 @@ namespace FlameAndBlame.Thermal
             if (!_cam) _cam = Camera.main;
             if (!_cam) return;
             Vector3 sp = _cam.WorldToScreenPoint(transform.position + Vector3.up * 3.2f);
-            if (sp.z < 0) return;
+            if (sp.z >= 0) DrawLabel(sp);
+        }
+
+        void DrawLabel(Vector3 sp)
+        {
             if (_style == null) _style = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             _style.normal.textColor = ColorFor(_temperature);
-            float a = Mathf.Clamp01((_until - Time.time) / 3f);
-            var old = GUI.color; GUI.color = new Color(1, 1, 1, a);
+            var old = GUI.color;
+            GUI.color = new Color(1, 1, 1, Mathf.Clamp01((_until - Time.time) / 3f));
             GUI.Label(new Rect(sp.x - 60, Screen.height - sp.y - 20, 120, 40), "◎ " + _label, _style);
             GUI.color = old;
         }

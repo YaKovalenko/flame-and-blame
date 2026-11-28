@@ -3,7 +3,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Gameplay
 {
-    /// Civilian body language: cowers (Terrified) until picked up, then switches to "being carried".
     public class CivilianAnimator : MonoBehaviour
     {
         [SerializeField] Animator animator;

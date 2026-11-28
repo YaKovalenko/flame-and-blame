@@ -2,23 +2,14 @@ using UnityEngine;
 
 namespace FlameAndBlame.Pass
 {
-    /// <summary>
-    /// Body contacts: on every shake, the swinging shoulder/arm sweeps a small volume on the swing side.
-    /// Bodies inside get a clamped impulse at the contact point (so tall furniture can tip) or a custom
-    /// IShakeReactive response. Only what the arm actually touches is affected.
-    /// </summary>
     public class ShakeInteraction : MonoBehaviour
     {
         [SerializeField] FirefighterShakeMotor motor;
         [SerializeField] HeldObjectHolder holder;
-        [Tooltip("Height of the swinging shoulder/arm above the character root.")]
         [SerializeField] float contactHeight = 1.15f;
-        [Tooltip("Sideways reach of the arm from the body centre.")]
         [SerializeField] float reach = 0.55f;
         [SerializeField] float contactRadius = 0.45f;
-        [Tooltip("Impulse (N·s) at strength 1.")]
         [SerializeField] float contactImpulse = 5f;
-        [Tooltip("Upper clamp on the resulting velocity change of a contacted body (m/s).")]
         [SerializeField] float maxVelocityChange = 2.5f;
         [SerializeField] LayerMask mask = ~0;
 
@@ -27,31 +18,37 @@ namespace FlameAndBlame.Pass
         void OnEnable() => motor.Shaken += OnShaken;
         void OnDisable() => motor.Shaken -= OnShaken;
 
+        Vector3 Contact(Vector3 dir) => transform.position + Vector3.up * contactHeight + dir * reach;
+
         void OnShaken(in ShakeEvent e)
         {
             Vector3 dir = transform.right * (float)e.Side;
-            Vector3 center = transform.position + Vector3.up * contactHeight + dir * reach;
+            Vector3 center = Contact(dir);
             int n = Physics.OverlapSphereNonAlloc(center, contactRadius, _hits, mask, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
-            {
-                var rb = _hits[i].attachedRigidbody;
-                if (!rb || rb.isKinematic || rb.transform.IsChildOf(transform)) continue;
-                if (holder && holder.Held && rb == holder.Held.Body) continue;
+                if (Pushable(_hits[i].attachedRigidbody)) Push(_hits[i], center, dir, e.Strength);
+        }
 
-                Vector3 point = _hits[i].ClosestPoint(center);
-                var ctx = new ShakeContext(transform, dir, e.Strength, point, false);
-                if (rb.TryGetComponent(out IShakeReactive reactive)) { reactive.OnShake(ctx); continue; }
+        bool Pushable(Rigidbody rb)
+        {
+            if (!rb || rb.isKinematic || rb.transform.IsChildOf(transform)) return false;
+            return !(holder && holder.Held && rb == holder.Held.Body);
+        }
 
-                float impulse = Mathf.Min(contactImpulse * e.Strength, maxVelocityChange * rb.mass);
-                rb.AddForceAtPosition(dir * impulse, point, ForceMode.Impulse);
-            }
+        void Push(Collider hit, Vector3 center, Vector3 dir, float strength)
+        {
+            var rb = hit.attachedRigidbody;
+            Vector3 point = hit.ClosestPoint(center);
+            if (rb.TryGetComponent(out IShakeReactive reactive)) { reactive.OnShake(new ShakeContext(transform, dir, strength, point, false)); return; }
+            float impulse = Mathf.Min(contactImpulse * strength, maxVelocityChange * rb.mass);
+            rb.AddForceAtPosition(dir * impulse, point, ForceMode.Impulse);
         }
 
         void OnDrawGizmosSelected()
         {
             Gizmos.color = Color.yellow;
-            Gizmos.DrawWireSphere(transform.position + Vector3.up * contactHeight + transform.right * reach, contactRadius);
-            Gizmos.DrawWireSphere(transform.position + Vector3.up * contactHeight - transform.right * reach, contactRadius);
+            Gizmos.DrawWireSphere(Contact(transform.right), contactRadius);
+            Gizmos.DrawWireSphere(Contact(-transform.right), contactRadius);
         }
 
         public void Configure(FirefighterShakeMotor m, HeldObjectHolder h) { motor = m; holder = h; }

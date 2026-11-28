@@ -3,14 +3,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Player
 {
-    /// <summary>
-    /// Feeds gameplay state into the firefighter Animator. Parameters are optional – only those present in the
-    /// controller are written, so the same driver works with the basic locomotion controller and with a Mixamo one:
-    ///   Speed (float)      horizontal speed
-    ///   Carrying (bool)    something in the hands / teammate grabbed  → upper-body carry layer
-    ///   Shake (float)      0..1 shake intensity                        → silly dance layer weight
-    ///   Alarm (bool)       PASS warning/alarm active                   → panic idle
-    /// </summary>
     public class FirefighterAnimatorDriver : MonoBehaviour
     {
         public Animator animator;
@@ -23,27 +15,33 @@ namespace FlameAndBlame.Player
         static readonly int AlarmHash = Animator.StringToHash("Alarm");
         static readonly int DanceIndexHash = Animator.StringToHash("DanceIndex");
         static readonly int DanceCountHash = Animator.StringToHash("DanceCount");
-        bool _wasShaking;
 
         HeldObjectHolder _holder;
         BuddyShakeInteraction _buddy;
         FirefighterShakeMotor _motor;
         PassController _pass;
-        bool _hasCarry, _hasShake, _hasAlarm;
+        bool _hasCarry, _hasShake, _hasAlarm, _wasShaking;
         int _danceLayer = -1;
+
+        bool Alarm => _pass && _pass.IsActive;
+        float Shake => _motor ? _motor.Intensity : 0f;
 
         void Awake()
         {
             if (!animator) animator = GetComponentInChildren<Animator>();
             if (!characterController) characterController = GetComponentInParent<CharacterController>();
-            if (animator) animator.applyRootMotion = false;
             TryGetComponent(out _holder); TryGetComponent(out _buddy); TryGetComponent(out _motor); TryGetComponent(out _pass);
-            if (!animator) return;
+            if (animator) DetectParameters();
+        }
+
+        void DetectParameters()
+        {
+            animator.applyRootMotion = false;
             foreach (var p in animator.parameters)
             {
-                if (p.nameHash == CarryHash) _hasCarry = true;
-                if (p.nameHash == ShakeHash) _hasShake = true;
-                if (p.nameHash == AlarmHash) _hasAlarm = true;
+                _hasCarry |= p.nameHash == CarryHash;
+                _hasShake |= p.nameHash == ShakeHash;
+                _hasAlarm |= p.nameHash == AlarmHash;
             }
             _danceLayer = animator.GetLayerIndex("Dance");
         }
@@ -54,20 +52,25 @@ namespace FlameAndBlame.Player
             Vector3 v = characterController.velocity;
             v.y = 0f;
             animator.SetFloat(SpeedHash, v.magnitude, dampTime, Time.deltaTime);
-
             if (_hasCarry) animator.SetBool(CarryHash, (_holder && _holder.Held) || (_buddy && _buddy.IsEngaged));
-            float shake = _motor ? _motor.Intensity : 0f;
-            if (_hasShake) animator.SetFloat(ShakeHash, shake, 0.05f, Time.deltaTime);
-            bool shaking = shake > 0.5f;
-            if (shaking && !_wasShaking && _danceLayer >= 0)
-            {
-                int n = Mathf.Max(1, animator.GetInteger(DanceCountHash));
-                animator.SetInteger(DanceIndexHash, Random.Range(0, n)); // a new silly dance for every shaking fit
-            }
+            if (_hasShake) animator.SetFloat(ShakeHash, Shake, 0.05f, Time.deltaTime);
+            if (_hasAlarm) animator.SetBool(AlarmHash, Alarm);
+            if (_danceLayer >= 0) UpdateDance();
+        }
+
+        void UpdateDance()
+        {
+            bool shaking = Shake > 0.5f;
+            if (shaking && !_wasShaking) PickDance();
             _wasShaking = shaking;
-            if (_hasAlarm) animator.SetBool(AlarmHash, _pass && _pass.IsActive);
-            if (_danceLayer >= 0)
-                animator.SetLayerWeight(_danceLayer, Mathf.MoveTowards(animator.GetLayerWeight(_danceLayer), shake > 0.05f || (_pass && _pass.IsActive) ? 1f : 0f, Time.deltaTime * 6f));
+            float target = Shake > 0.05f || Alarm ? 1f : 0f;
+            animator.SetLayerWeight(_danceLayer, Mathf.MoveTowards(animator.GetLayerWeight(_danceLayer), target, Time.deltaTime * 6f));
+        }
+
+        void PickDance()
+        {
+            int n = Mathf.Max(1, animator.GetInteger(DanceCountHash));
+            animator.SetInteger(DanceIndexHash, Random.Range(0, n));
         }
     }
 }

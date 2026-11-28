@@ -1,13 +1,8 @@
-using FlameAndBlame.Gameplay;
+using FlameAndBlame.Core;
 using UnityEngine;
 
 namespace FlameAndBlame.Smoke
 {
-    /// <summary>
-    /// Adds smoke to the room it is in. With a FireSource the output follows the fire's intensity
-    /// (health / maxHealth) and stops when it is extinguished; the smoke already produced stays in the room.
-    /// Without a fire it is a manual smoke machine (toggle / debug).
-    /// </summary>
     public class SmokeEmitter : MonoBehaviour
     {
         [Tooltip("Smoke units per second at full intensity (room concentration rises by rate/volume).")]

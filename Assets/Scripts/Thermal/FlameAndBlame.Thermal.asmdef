@@ -1,0 +1,14 @@
+{
+    "name": "FlameAndBlame.Thermal",
+    "rootNamespace": "FlameAndBlame.Thermal",
+    "references": ["FlameAndBlame.Core", "Unity.InputSystem"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,14 +1,8 @@
-using FlameAndBlame.Gameplay;
+using FlameAndBlame.Core;
 using UnityEngine;
 
 namespace FlameAndBlame.Pass
 {
-    /// <summary>
-    /// Hose nozzle held through the regular grab joint. The spray follows the nozzle's physical orientation,
-    /// which follows the hands, which follow the (shaking) body – so shaking sweeps the stream.
-    /// Water extinguishes FireSources, pushes Rigidbodies and pushes back on the nozzle and its holder (recoil).
-    /// The hose has a limited length measured from its origin – pulling too far yanks the nozzle.
-    /// </summary>
     [RequireComponent(typeof(Grabbable))]
     public class HoseNozzle : MonoBehaviour, IHeldUsable
     {
@@ -20,16 +14,12 @@ namespace FlameAndBlame.Pass
         [Header("Water")]
         [SerializeField] float range = 9f;
         [SerializeField] float streamRadius = 0.35f;
-        [Tooltip("Fire health removed per second.")]
         [SerializeField] float extinguishRate = 45f;
-        [Tooltip("Force (N) applied to Rigidbodies hit by the stream.")]
         [SerializeField] float pushForce = 60f;
         [SerializeField] LayerMask mask = ~0;
 
         [Header("Recoil")]
-        [Tooltip("Force (N) pushing the nozzle backwards while spraying.")]
         [SerializeField] float nozzleRecoil = 25f;
-        [Tooltip("Backward velocity change (m/s per second) applied to the holder.")]
         [SerializeField] float holderRecoil = 0.6f;
 
         [Header("Hose")]
@@ -38,57 +28,60 @@ namespace FlameAndBlame.Pass
         [SerializeField] int lineSegments = 16;
         [SerializeField] float sag = 0.6f;
 
-        Grabbable _grab;
-        bool _using;
         readonly Collider[] _hits = new Collider[64];
-        Vector3[] _linePoints;
+        Grabbable _grab;
+        HoseLine _line;
+        bool _using;
 
         public bool IsSpraying => _using && _grab.IsHeld;
 
         void Awake()
         {
             _grab = GetComponent<Grabbable>();
-            _linePoints = new Vector3[lineSegments];
-            if (hoseLine) hoseLine.positionCount = lineSegments;
+            if (hoseLine) _line = new HoseLine(hoseLine, lineSegments, sag, maxLength);
         }
 
         public void SetUsing(bool usingNow)
         {
             _using = usingNow;
             if (!spray) return;
-            if (IsSpraying) { if (!spray.isPlaying) spray.Play(); }
-            else spray.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            if (!IsSpraying) spray.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            else if (!spray.isPlaying) spray.Play();
         }
 
         void FixedUpdate()
         {
-            var body = _grab.Body;
-
-            // hose tether
-            if (hoseOrigin)
-            {
-                Vector3 toOrigin = hoseOrigin.position - body.position;
-                float over = toOrigin.magnitude - maxLength;
-                if (over > 0f) body.AddForce(toOrigin.normalized * Mathf.Min(over * tetherForce, tetherForce * 3f));
-            }
-
+            if (hoseOrigin) Tether(_grab.Body);
             if (!IsSpraying) { if (spray && spray.isPlaying && !_using) spray.Stop(); return; }
-            if (!_grab.IsHeld) { SetUsing(false); return; }
+            Spray(_grab.Body, muzzle.position, muzzle.forward);
+        }
 
-            Vector3 origin = muzzle.position, dir = muzzle.forward;
+        void Tether(Rigidbody body)
+        {
+            Vector3 toOrigin = hoseOrigin.position - body.position;
+            float over = toOrigin.magnitude - maxLength;
+            if (over > 0f) body.AddForce(toOrigin.normalized * Mathf.Min(over * tetherForce, tetherForce * 3f));
+        }
+
+        void Spray(Rigidbody body, Vector3 origin, Vector3 dir)
+        {
             body.AddForceAtPosition(-dir * nozzleRecoil, origin);
             if (_grab.Holder.TryGetComponent(out CharacterImpulseReceiver r)) r.AddImpulse(-dir * (holderRecoil * Time.fixedDeltaTime));
+            float dist = PushHit(body, origin, dir);
+            Extinguish(origin, origin + dir * dist);
+        }
 
-            float dist = range;
-            if (Physics.SphereCast(origin, streamRadius * 0.5f, dir, out RaycastHit hit, range, mask, QueryTriggerInteraction.Ignore))
-            {
-                dist = hit.distance;
-                var rb = hit.rigidbody;
-                if (rb && !rb.isKinematic && rb != body) rb.AddForceAtPosition(dir * pushForce, hit.point);
-            }
+        float PushHit(Rigidbody body, Vector3 origin, Vector3 dir)
+        {
+            if (!Physics.SphereCast(origin, streamRadius * 0.5f, dir, out RaycastHit hit, range, mask, QueryTriggerInteraction.Ignore)) return range;
+            var rb = hit.rigidbody;
+            if (rb && !rb.isKinematic && rb != body) rb.AddForceAtPosition(dir * pushForce, hit.point);
+            return hit.distance;
+        }
 
-            // fires are triggers: collect them along the unobstructed part of the stream
-            int n = Physics.OverlapCapsuleNonAlloc(origin, origin + dir * dist, streamRadius, _hits, mask, QueryTriggerInteraction.Collide);
+        void Extinguish(Vector3 a, Vector3 b)
+        {
+            int n = Physics.OverlapCapsuleNonAlloc(a, b, streamRadius, _hits, mask, QueryTriggerInteraction.Collide);
             for (int i = 0; i < n; i++)
             {
                 var fire = _hits[i].GetComponentInParent<FireSource>();
@@ -98,18 +91,7 @@ namespace FlameAndBlame.Pass
 
         void LateUpdate()
         {
-            if (!hoseLine || !hoseOrigin) return;
-            Vector3 a = hoseOrigin.position, b = transform.position;
-            float slack = Mathf.Clamp01(1f - Vector3.Distance(a, b) / maxLength);
-            for (int i = 0; i < lineSegments; i++)
-            {
-                float t = i / (lineSegments - 1f);
-                Vector3 p = Vector3.Lerp(a, b, t);
-                p.y -= Mathf.Sin(t * Mathf.PI) * sag * (0.3f + slack);
-                p.y = Mathf.Max(p.y, 0.05f);
-                _linePoints[i] = p;
-            }
-            hoseLine.SetPositions(_linePoints);
+            if (_line != null && hoseOrigin) _line.Draw(hoseOrigin.position, transform.position);
         }
 
         public void Configure(Transform muzzleT, Transform origin, ParticleSystem ps, LineRenderer line,

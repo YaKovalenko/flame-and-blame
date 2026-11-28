@@ -2,22 +2,13 @@ using UnityEngine;
 
 namespace FlameAndBlame.Pass
 {
-    /// <summary>
-    /// Physics grab: a kinematic anchor follows a hand socket (which moves with the animated + shaking body),
-    /// and the held Grabbable is attached to it with a ConfigurableJoint driven by springs.
-    /// The held object is never teleported; it reacts to body motion through the joint and to shakes via IShakeReactive.
-    /// </summary>
-    [DefaultExecutionOrder(100)] // after FirefighterShakeAnimation so the socket pose includes the shake
+    [DefaultExecutionOrder(100)]
     public class HeldObjectHolder : MonoBehaviour
     {
         [SerializeField] FirefighterShakeMotor motor;
-        [Tooltip("Upper-body bone the hands follow (position only – it carries the procedural shake).")]
         [SerializeField] Transform chestBone;
-        [Tooltip("Hand position relative to the chest, in character space (x right, y up, z forward).")]
         [SerializeField] Vector3 holdOffset = new Vector3(0f, -0.25f, 0.5f);
-        [Tooltip("Hand yaw sweep (degrees) per unit of body shake – makes held items and the hose sweep sideways.")]
         [SerializeField] float shakeYaw = 30f;
-        [Tooltip("Hand roll (degrees) per unit of body shake.")]
         [SerializeField] float shakeRoll = 20f;
         [SerializeField] float grabRadius = 1.3f;
         [SerializeField] bool showMarker = true;
@@ -28,30 +19,45 @@ namespace FlameAndBlame.Pass
         Vector3 _socketPos;
         Quaternion _socketRot;
         ConfigurableJoint _joint;
-        Collider[] _ownColliders;
-        readonly Collider[] _hits = new Collider[128];
-        Collider[] _heldColliders;
+        Collider[] _ownColliders, _heldColliders;
+        GrabScanner _scanner;
+        GrabMarker _marker;
+        bool _aimWithCamera;
+        float _nextScan;
 
         public Grabbable Held { get; private set; }
+        public Grabbable Candidate { get; private set; }
 
-        bool _aimWithCamera;
+        Vector3 ReachCenter => transform.position + transform.up * 0.7f + transform.forward * 0.6f;
 
         void Awake()
         {
-            var go = new GameObject($"{name}_HandAnchor");
-            _anchor = go.AddComponent<Rigidbody>();
-            _anchor.isKinematic = true;
-            _anchor.interpolation = RigidbodyInterpolation.Interpolate;
+            _anchor = CreateAnchor();
             _ownColliders = GetComponentsInChildren<Collider>(true);
             _aimWithCamera = GetComponent<PassInputAdapter>() != null;
+            _scanner = new GrabScanner(grabRadius, grabMask);
+            if (showMarker) _marker = new GrabMarker(name, markerMaterial);
             CacheSocket();
             _anchor.position = _socketPos;
             _anchor.rotation = _socketRot;
         }
 
+        Rigidbody CreateAnchor()
+        {
+            var rb = new GameObject($"{name}_HandAnchor").AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            return rb;
+        }
+
         void OnEnable() { if (motor) motor.Shaken += OnShaken; }
         void OnDisable() { if (motor) motor.Shaken -= OnShaken; Release(); }
-        void OnDestroy() { if (_anchor) Destroy(_anchor.gameObject); if (_marker) Destroy(_marker.gameObject); }
+
+        void OnDestroy()
+        {
+            if (_anchor) Destroy(_anchor.gameObject);
+            _marker?.Destroy();
+        }
 
         void LateUpdate() => CacheSocket();
 
@@ -63,86 +69,36 @@ namespace FlameAndBlame.Pass
 
         void CacheSocket()
         {
-            // orientation comes from the character (rig-agnostic) plus the same shake signal that drives the body
             float x = motor ? motor.Offset : 0f;
             Quaternion sway = Quaternion.AngleAxis(x * shakeYaw, transform.up) * Quaternion.AngleAxis(-x * shakeRoll, transform.forward);
-            // local player: the hands (and so a hose nozzle) tilt with the camera pitch, so you can aim low or high
-            Quaternion pitch = Quaternion.identity;
-            if (_aimWithCamera && Camera.main)
-            {
-                float p = Mathf.DeltaAngle(0f, Camera.main.transform.eulerAngles.x);
-                pitch = Quaternion.AngleAxis(Mathf.Clamp(p - 8f, -35f, 45f), transform.right);
-            }
-            _socketRot = sway * pitch * transform.rotation;
+            _socketRot = sway * CameraPitch() * transform.rotation;
             _socketPos = chestBone.position + sway * transform.TransformDirection(holdOffset);
         }
 
-        /// The free Grabbable currently in reach (refreshed a few times per second), or null.
-        public Grabbable Candidate { get; private set; }
-        float _nextScan;
-        Transform _marker;
-
-        /// Reach volume: in front of the character, from the feet up to the hands (items usually lie on the ground).
-        Vector3 ReachCenter => transform.position + transform.up * 0.7f + transform.forward * 0.6f;
+        Quaternion CameraPitch()
+        {
+            if (!_aimWithCamera || !Camera.main) return Quaternion.identity;
+            float p = Mathf.DeltaAngle(0f, Camera.main.transform.eulerAngles.x);
+            return Quaternion.AngleAxis(Mathf.Clamp(p - 8f, -35f, 45f), transform.right);
+        }
 
         void Update()
         {
             if (Time.time >= _nextScan)
             {
                 _nextScan = Time.time + 0.1f;
-                Candidate = Held ? null : FindNearest();
+                Candidate = Held ? null : _scanner.Nearest(ReachCenter);
             }
-            UpdateMarker();
+            _marker?.Show(Candidate);
         }
 
-        Grabbable FindNearest()
-        {
-            Vector3 c = ReachCenter;
-            int n = Physics.OverlapSphereNonAlloc(c, grabRadius, _hits, grabMask, QueryTriggerInteraction.Ignore);
-            Grabbable best = null;
-            float bestD = float.MaxValue;
-            for (int i = 0; i < n; i++)
-            {
-                var rb = _hits[i].attachedRigidbody;
-                if (!rb || !rb.TryGetComponent(out Grabbable g) || g.IsHeld) continue;
-                Vector3 to = rb.worldCenterOfMass - c; to.y *= 0.5f; // height matters less than distance
-                float d = to.sqrMagnitude;
-                if (d < bestD) { bestD = d; best = g; }
-            }
-            return best;
-        }
-
-        /// Grabs the closest free Grabbable in reach. Returns false if none.
         public bool TryGrabNearest()
         {
-            if (Held) return false;
-            var best = FindNearest();
+            var best = Held ? null : _scanner.Nearest(ReachCenter);
             if (!best) return false;
             Grab(best);
             Candidate = null;
             return true;
-        }
-
-        // small bobbing marker above the item that F would pick up
-        void UpdateMarker()
-        {
-            if (!showMarker) return;
-            if (!_marker)
-            {
-                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                go.name = $"{name}_GrabMarker";
-                Destroy(go.GetComponent<Collider>());
-                go.transform.localScale = Vector3.one * 0.14f;
-                var r = go.GetComponent<Renderer>();
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                if (markerMaterial) r.sharedMaterial = markerMaterial;
-                _marker = go.transform;
-            }
-            bool on = Candidate != null;
-            if (_marker.gameObject.activeSelf != on) _marker.gameObject.SetActive(on);
-            if (!on) return;
-            var b = Candidate.GetComponentInChildren<Renderer>().bounds;
-            _marker.position = new Vector3(b.center.x, b.max.y + 0.35f + Mathf.Sin(Time.time * 5f) * 0.07f, b.center.z);
         }
 
         public void Grab(Grabbable g)
@@ -150,36 +106,22 @@ namespace FlameAndBlame.Pass
             Release();
             Held = g;
             g.Holder = this;
-
-            // one-time alignment so the joint's rest pose is the hold pose (no per-frame teleporting)
-            var body = g.Body;
-            Quaternion holdRot = _socketRot * Quaternion.Euler(g.holdEuler);
-            // the joint captures its rest pose from the Transform, so move the Transform too (rb.position alone isn't synced yet)
-            g.transform.SetPositionAndRotation(_socketPos - holdRot * g.gripPoint, holdRot);
-            _anchor.transform.SetPositionAndRotation(_socketPos, _socketRot);
-            body.position = g.transform.position;
-            body.rotation = holdRot;
-            _anchor.position = _socketPos;
-            _anchor.rotation = _socketRot;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
-
-            _joint = g.gameObject.AddComponent<ConfigurableJoint>();
-            _joint.connectedBody = _anchor;
-            _joint.autoConfigureConnectedAnchor = false;
-            _joint.anchor = g.gripPoint;
-            _joint.connectedAnchor = Vector3.zero;
-            _joint.xMotion = _joint.yMotion = _joint.zMotion = ConfigurableJointMotion.Free;
-            _joint.angularXMotion = _joint.angularYMotion = _joint.angularZMotion = ConfigurableJointMotion.Free;
-            var lin = new JointDrive { positionSpring = g.followSpring, positionDamper = g.followDamper, maximumForce = g.maxHoldForce };
-            _joint.xDrive = _joint.yDrive = _joint.zDrive = lin;
-            _joint.rotationDriveMode = RotationDriveMode.Slerp;
-            _joint.slerpDrive = new JointDrive { positionSpring = g.rotationSpring, positionDamper = g.rotationDamper, maximumForce = g.maxHoldForce };
-            _joint.breakForce = g.breakForce;
-            _joint.enableCollision = false;
-
+            Snap(g);
+            _joint = GrabJoint.Attach(g, _anchor);
             _heldColliders = g.GetComponentsInChildren<Collider>();
             SetIgnore(true);
+        }
+
+        void Snap(Grabbable g)
+        {
+            Quaternion holdRot = _socketRot * Quaternion.Euler(g.holdEuler);
+            g.transform.SetPositionAndRotation(_socketPos - holdRot * g.gripPoint, holdRot);
+            _anchor.transform.SetPositionAndRotation(_socketPos, _socketRot);
+            _anchor.position = _socketPos;
+            _anchor.rotation = _socketRot;
+            g.Body.position = g.transform.position;
+            g.Body.rotation = holdRot;
+            g.Body.linearVelocity = g.Body.angularVelocity = Vector3.zero;
         }
 
         public void Release()
@@ -202,7 +144,7 @@ namespace FlameAndBlame.Pass
         internal void NotifyJointBroken(Grabbable g)
         {
             if (g != Held) return;
-            _joint = null; // already destroyed by physics
+            _joint = null;
             Release();
         }
 
@@ -217,10 +159,8 @@ namespace FlameAndBlame.Pass
         void OnShaken(in ShakeEvent e)
         {
             if (!Held) return;
-            Vector3 dir = transform.right * (float)e.Side;
-            ((IShakeReactive)Held).OnShake(new ShakeContext(transform, dir, e.Strength, _socketPos, true));
-            foreach (var r in Held.GetComponents<IShakeReactive>())
-                if (!ReferenceEquals(r, Held)) r.OnShake(new ShakeContext(transform, dir, e.Strength, _socketPos, true));
+            var ctx = new ShakeContext(transform, transform.right * (float)e.Side, e.Strength, _socketPos, true);
+            foreach (var r in Held.GetComponents<IShakeReactive>()) r.OnShake(ctx);
         }
 
         public void Configure(FirefighterShakeMotor m, Transform chest, bool marker, Material markerMat) { motor = m; chestBone = chest; showMarker = marker; markerMaterial = markerMat; }

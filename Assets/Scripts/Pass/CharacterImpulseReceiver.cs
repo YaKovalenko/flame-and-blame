@@ -2,11 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Pass
 {
-    /// <summary>
-    /// Lets gameplay systems nudge a CharacterController-driven character (buddy shoves, hose recoil)
-    /// through CharacterController.Move, without touching the movement controller itself.
-    /// Velocity is clamped and decays, so it can never run away.
-    /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class CharacterImpulseReceiver : MonoBehaviour
     {
@@ -19,7 +14,6 @@ namespace FlameAndBlame.Pass
 
         void Awake() => _cc = GetComponent<CharacterController>();
 
-        /// Adds a horizontal velocity change (m/s).
         public void AddImpulse(Vector3 velocityChange)
         {
             velocityChange.y = 0f;

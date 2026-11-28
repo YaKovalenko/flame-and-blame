@@ -2,7 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Smoke
 {
-    /// Training smoke generator: a SmokeEmitter you can switch on/off with G.
     [RequireComponent(typeof(SmokeEmitter))]
     public class SmokeMachine : MonoBehaviour, IInteractable
     {

@@ -2,10 +2,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Gameplay
 {
-    /// <summary>
-    /// Deterministic shuffle of objects over valid spawn points at scene start (same seed = same layout).
-    /// Seed 0 keeps the authored layout. Points must all be reachable – the objective can never become impossible.
-    /// </summary>
     public class SeededPlacement : MonoBehaviour
     {
         public int seed;
@@ -15,17 +11,25 @@ namespace FlameAndBlame.Gameplay
         void Awake()
         {
             if (seed == 0 || objects == null || points == null || points.Length < objects.Length) return;
-            var rng = new System.Random(seed);
-            var order = new int[points.Length];
-            for (int i = 0; i < order.Length; i++) order[i] = i;
-            for (int i = order.Length - 1; i > 0; i--) { int j = rng.Next(i + 1); (order[i], order[j]) = (order[j], order[i]); }
+            var order = Shuffled(points.Length, new System.Random(seed));
             for (int i = 0; i < objects.Length; i++)
-            {
-                if (!objects[i]) continue;
-                var p = points[order[i]];
-                objects[i].SetPositionAndRotation(p.position, p.rotation);
-                if (objects[i].TryGetComponent(out Rigidbody rb)) { rb.position = p.position; rb.rotation = p.rotation; }
-            }
+                if (objects[i]) Place(objects[i], points[order[i]]);
+        }
+
+        static int[] Shuffled(int count, System.Random rng)
+        {
+            var order = new int[count];
+            for (int i = 0; i < count; i++) order[i] = i;
+            for (int i = count - 1; i > 0; i--) { int j = rng.Next(i + 1); (order[i], order[j]) = (order[j], order[i]); }
+            return order;
+        }
+
+        static void Place(Transform obj, Transform p)
+        {
+            obj.SetPositionAndRotation(p.position, p.rotation);
+            if (!obj.TryGetComponent(out Rigidbody rb)) return;
+            rb.position = p.position;
+            rb.rotation = p.rotation;
         }
     }
 }

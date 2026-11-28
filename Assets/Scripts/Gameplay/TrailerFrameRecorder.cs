@@ -4,10 +4,6 @@ using UnityEngine;
 
 namespace FlameAndBlame.Gameplay
 {
-    /// Offline recording of the trailer: locks game time to a fixed frame rate (Time.captureFramerate) and writes every
-    /// final frame (3D + OnGUI) as JPG to Temp/TrailerFrames, so the video is smooth no matter how fast the editor runs.
-    /// Enabled when the file Temp/record_trailer.flag exists at Play start (the editor bridge creates it); stops by itself
-    /// when the director reaches the end card and writes Temp/TrailerFrames/done.txt.
     [DefaultExecutionOrder(-200)]
     public class TrailerFrameRecorder : MonoBehaviour
     {
@@ -22,9 +18,7 @@ namespace FlameAndBlame.Gameplay
         void Awake()
         {
             string root = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp"));
-            string flag = Path.Combine(root, "record_trailer.flag");
-            if (!File.Exists(flag)) { enabled = false; return; }
-            File.Delete(flag);
+            if (!ConsumeFlag(Path.Combine(root, "record_trailer.flag"))) { enabled = false; return; }
             _dir = Path.Combine(root, "TrailerFrames");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
             Directory.CreateDirectory(_dir);
@@ -34,25 +28,43 @@ namespace FlameAndBlame.Gameplay
             StartCoroutine(Capture());
         }
 
+        static bool ConsumeFlag(string flag)
+        {
+            if (!File.Exists(flag)) return false;
+            File.Delete(flag);
+            return true;
+        }
+
         IEnumerator Capture()
         {
             var wait = new WaitForEndOfFrame();
             while (Active)
             {
                 yield return wait;
-                var tex = ScreenCapture.CaptureScreenshotAsTexture();
-                File.WriteAllBytes(Path.Combine(_dir, $"f_{_frame:00000}.jpg"), tex.EncodeToJPG(jpgQuality));
-                Destroy(tex);
-                _frame++;
-                if (_director && _director.Finished)
-                {
-                    Active = false;
-                    Time.captureFramerate = 0;
-                    File.WriteAllText(Path.Combine(_dir, "done.txt"), $"{_frame} frames @ {fps} fps");
-                }
+                SaveFrame();
+                if (_director && _director.Finished) Finish();
             }
         }
 
-        void OnDisable() { if (Active) { Active = false; Time.captureFramerate = 0; } }
+        void SaveFrame()
+        {
+            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(_dir, $"f_{_frame++:00000}.jpg"), tex.EncodeToJPG(jpgQuality));
+            Destroy(tex);
+        }
+
+        void Finish()
+        {
+            Stop();
+            File.WriteAllText(Path.Combine(_dir, "done.txt"), $"{_frame} frames @ {fps} fps");
+        }
+
+        void Stop()
+        {
+            Active = false;
+            Time.captureFramerate = 0;
+        }
+
+        void OnDisable() { if (Active) Stop(); }
     }
 }
