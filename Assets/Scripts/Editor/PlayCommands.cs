@@ -20,6 +20,7 @@ namespace FlameAndBlame.EditorTools
                 case "tpbody": { var rb = Go(a[0]).GetComponent<Rigidbody>(); var p = new Vector3(F(a[1]), F(a[2]), F(a[3])); rb.position = p; rb.transform.position = p; rb.linearVelocity = Vector3.zero; break; }
                 case "keys": Keys(a[0], F(a[1])); break;
                 case "trailer": Object.FindFirstObjectByType<FlameAndBlame.Gameplay.ThermalTrailerDirector>().JumpTo(int.Parse(a[0])); break;
+                case "station": Station(int.Parse(a[0]), a.Length > 1 && a[1] == "aim"); break;
                 case "selftest": Object.FindFirstObjectByType<FlameAndBlame.Thermal.ThermalSelfTest>().StartTest(); break;
                 case "selfreport": log.AppendLine(Object.FindFirstObjectByType<FlameAndBlame.Thermal.ThermalSelfTest>().LastReport); break;
                 case "smokeclear": FlameAndBlame.Smoke.SmokeSimulation.Active.ClearAll(); break;
@@ -181,6 +182,26 @@ namespace FlameAndBlame.EditorTools
             log.AppendLine($"{path}: avatar={(av ? av.name : "none")} valid={(av && av.isValid)} human={(av && av.isHuman)}");
             foreach (var c in System.Linq.Enumerable.OfType<AnimationClip>(UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path)))
                 if (!c.name.StartsWith("__preview")) log.AppendLine($"  clip {c.name} len={c.length:0.0}s human={c.humanMotion}");
+        }
+
+        /// Teleports the player 2.4 m in front of course spot i (street side), facing it; "aim" also raises the thermal camera.
+        static void Station(int i, bool aim)
+        {
+            var guide = Object.FindFirstObjectByType<FlameAndBlame.Gameplay.ThermalStationGuide>();
+            var arr = (System.Array)typeof(FlameAndBlame.Gameplay.ThermalStationGuide).GetField("stations", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(guide);
+            var anchor = (Transform)arr.GetValue(i).GetType().GetField("anchor").GetValue(arr.GetValue(i));
+            var pl = Go("Firefighter_Player");
+            var cc = pl.GetComponent<CharacterController>(); if (cc) cc.enabled = false;
+            Vector3 p = anchor.position + new Vector3(0f, 0f, 1.7f); p.y = anchor.position.y + 0.05f;
+            pl.transform.SetPositionAndRotation(p, Quaternion.LookRotation(anchor.position - p, Vector3.up));
+            if (cc) cc.enabled = true;
+            var tpc = pl.GetComponent("ThirdPersonController");
+            var yawF = tpc ? tpc.GetType().GetField("_cinemachineTargetYaw", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) : null;
+            if (yawF != null) yawF.SetValue(tpc, pl.transform.eulerAngles.y);
+            var pitchF = tpc ? tpc.GetType().GetField("_cinemachineTargetPitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) : null;
+            if (pitchF != null) pitchF.SetValue(tpc, 15f);
+            var tic = pl.GetComponent<FlameAndBlame.Thermal.ThermalCameraController>();
+            if (tic) { if (!tic.Equipped) tic.SetEquipped(true); tic.ForceAim = aim; }
         }
 
         static float F(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);

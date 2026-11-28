@@ -83,6 +83,8 @@ namespace FlameAndBlame.Thermal
         public static bool LocalAiming { get; private set; }
         /// Raise the camera without input (AI, tests, cutscenes).
         public bool ForceAim { get; set; }
+        /// Cinematics: keep the sensor running but let another script present the image (no device bezel / HUD).
+        public bool HideDeviceUI { get; set; }
         public ThermalCameraRenderer Sensor => sensor;
         public Material DisplayMaterial => _display;
         public float RangeMin => _minT;
@@ -163,7 +165,9 @@ namespace FlameAndBlame.Thermal
         // manual and locked ranges are strictly linear (what you set is what you get); AGC curve only in AUTO
         static ThermalPaletteType PaletteFor(TicMode m) => m == TicMode.BlackHot ? ThermalPaletteType.BlackHot : m == TicMode.Ironbow ? ThermalPaletteType.Ironbow : ThermalPaletteType.WhiteHot;
 
-        bool UsesAgc => _range == RangeMode.Auto && sensor.HasSceneStats;
+        // FIRE mode stays linear like firefighter TICs: room-temperature background stays dark, people and heat stand out.
+        // Histogram equalisation (AGC curve) is only used for the other palettes.
+        bool UsesAgc => _range == RangeMode.Auto && sensor.HasSceneStats && mode != TicMode.Fire;
 
         // ------------------------------------------------------------ input
 
@@ -204,7 +208,9 @@ namespace FlameAndBlame.Thermal
             if (!on) { Aiming = false; LocalAiming = false; }
         }
 
-        public void CyclePalette() => mode = (TicMode)(((int)mode + 1) % 4);
+        /// X cycles FIRE → BLACK HOT → IRONBOW. Plain WHITE HOT is left out: FIRE already is white-hot below 150 °C,
+        /// plus the danger colours above it, so a separate white-hot step only adds a near-identical image.
+        public void CyclePalette() => mode = mode == TicMode.Fire ? TicMode.BlackHot : mode == TicMode.BlackHot ? TicMode.Ironbow : TicMode.Fire;
         public void SetMode(TicMode m) => mode = m;
         /// 0 = auto, 1 = high, 2 = low sensitivity.
         public void SetRangeMode(int index) => _range = (RangeMode)Mathf.Clamp(index, 0, 3);
@@ -328,7 +334,7 @@ namespace FlameAndBlame.Thermal
                 _big = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, normal = { textColor = Color.white } };
                 _badge = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.black } };
             }
-            if (Aiming) DrawDeviceScreen();
+            if (Aiming) { if (!HideDeviceUI) DrawDeviceScreen(); }
             else
             {
                 var chip = new Rect(Screen.width - 250, Screen.height - 46, 232, 28);

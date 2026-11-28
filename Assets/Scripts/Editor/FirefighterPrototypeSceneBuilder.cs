@@ -60,13 +60,12 @@ namespace FlameAndBlame.EditorTools
             var houseB = BuildBurningHouse(incident);
             BuildFires(incident, houseB);
             BuildBrigade(incident, houseB);
-            BuildTownFires(Group("TownFires", town));
+            // (town-wide fires removed: the demo focuses on the burning house and the thermal camera)
 
             var spawn = new Vector3(houseB.center.x - 16f, 0.05f, -2.2f);
             var animCtrl = FirefighterFPSceneBuilder.BuildAnimatorController();
             var player = PassShakeDemoBuilder.CreatePlayer(spawn, 90f, animCtrl);
-            // teammate on the sidewalk in front of the house – his PASS is already beeping
-            PassShakeDemoBuilder.CreateBuddy(new Vector3(houseB.center.x + 3f, 0.05f, -4.4f), -150f, animCtrl);
+            // (no AI teammate here: this scene is the thermal camera playground)
 
             AddMissingColliders(town);
             AddMissingColliders(incident);
@@ -83,8 +82,8 @@ namespace FlameAndBlame.EditorTools
             var search = new GameObject("SearchArea").transform;
             search.SetParent(incident);
             search.position = new Vector3(houseB.center.x, 1f, houseB.max.z);
-            DemoPolish.Apply(player, zone, hoseArea, search, "MISSION: BURNING TOWN");
-            AddDemoDirector(player, zone, hoseArea, search, houseB, incident);
+            DemoPolish.Apply(player, zone, hoseArea, search, "THERMAL CAMERA DEMO");
+            PrototypeThermalStations.Build(incident, houseB, player);
 
             // everything stands on what is below it (sidewalks, curbs, house floor) – no hovering, no sinking
             Transform F(string n) => GameObject.Find(n)?.transform;
@@ -432,7 +431,8 @@ namespace FlameAndBlame.EditorTools
         {
             var fires = Group("Fires", incident);
             var house = incident.Find("BurningHouse")?.gameObject;
-            foreach (var p in PickFirePoints(house, hb, 6))
+            // one fire inside: the house is the thermal camera course, a single burning room keeps the other spots readable
+            foreach (var p in PickFirePoints(house, hb, 1))
                 AddFire(Vfx + "VFX_Fire.prefab", p, fires, 100f);
             // burning garden
             for (int i = 0; i < 3; i++)
@@ -556,7 +556,7 @@ namespace FlameAndBlame.EditorTools
             roomGo.transform.position = new Vector3(hb.center.x, 1.5f, hb.center.z);
             var room = roomGo.AddComponent<FlameAndBlame.Smoke.SmokeRoom>();
             room.size = new Vector3(hb.size.x - 0.4f, 3f, hb.size.z - 0.4f);
-            room.smoke = 0.9f;
+            room.smoke = 0.6f;
             roomGo.AddComponent<FlameAndBlame.Smoke.SmokeRoomVisual>().Configure(RescueDemoBuilder.SmokeMaterial());
             var opening = new GameObject("Smoke_GarageOpening").AddComponent<FlameAndBlame.Smoke.SmokeOpening>();
             opening.transform.SetParent(incident);
@@ -599,7 +599,7 @@ namespace FlameAndBlame.EditorTools
             trig.transform.SetParent(incident);
             trig.transform.position = zoneVis.transform.position + Vector3.up;
             trig.AddComponent<BoxCollider>().size = new Vector3(4f, 2f, 4f);
-            PassShakeDemoBuilder.Label("RESCUE ZONE", zoneVis.transform.position + new Vector3(0f, 2.2f, 2.1f), incident);
+            // (no giant floating label: the guide arrow and the green pad mark the rescue zone)
             return trig.AddComponent<RescueZone>();
         }
 

@@ -52,9 +52,14 @@ namespace FlameAndBlame.EditorTools
             var lab = GameObject.Find("Zone_B_SmokeSearch").transform;
             var pizza = P.Box("Pizza_Hot", new Vector3(-9.6f, 0.03f, 2.2f), new Vector3(0.42f, 0.04f, 0.42f), P.Mat("M_Pizza", new Color(0.85f, 0.55f, 0.2f)), lab);
             pizza.isStatic = false;
-            ThermalSetup.AddBody(pizza, ThermalSetup.Storage, 70f, internalTemp: 68f);
+            ThermalSetup.AddBody(pizza, ThermalSetup.Storage, 88f, internalTemp: 88f); // reads ≈70 °C through the smoke, as the voice-over says
             var crust = P.Box("PizzaBox", new Vector3(-9.6f, 0.005f, 2.2f), new Vector3(0.5f, 0.01f, 0.5f), P.Mat("M_PizzaBox", new Color(0.75f, 0.65f, 0.5f)), lab, false);
             crust.isStatic = false;
+
+            // the pot keeps boiling dry on the stove: held at its temperature (it would otherwise cool down before its shot)
+            var pot = GameObject.Find("Saucepan_Hot");
+            var potBody = pot ? pot.GetComponent<ThermalBody>() : null;
+            if (potBody) { potBody.internalTemperature = 185f; potBody.SetTemperature(185f); } // reads ≈160 °C through the smoke
 
             var mannequin = GameObject.Find("Mannequin");
             var mb = mannequin ? mannequin.GetComponentInChildren<ThermalBody>() : null;
@@ -93,6 +98,7 @@ namespace FlameAndBlame.EditorTools
                 furnaceFire ? furnaceFire.transform : null, Door("Closet_Door"), Door("Furnace_Door"));
 
             dir.SetWallPanels(panels);
+            dir.gameObject.AddComponent<TrailerFrameRecorder>();
             BuildFieldStories();
             EditorSceneManager.SaveScene(scene, ScenePath);
             FirefighterFPSceneBuilder.AddToBuildSettings(ScenePath);
@@ -109,24 +115,41 @@ namespace FlameAndBlame.EditorTools
             var ctrl = FirefighterFPSceneBuilder.BuildAnimatorController();
             var floorMat = P.Mat("M_LabFloor", new Color(0.42f, 0.42f, 0.44f));
 
-            // 1) warm footprints across zone C leading behind a partition – Steve skipping the drill
-            Vector3 from = new Vector3(-3f, 0f, -2.3f), to = new Vector3(1.6f, 0f, -5f);
-            Vector3 dir = (to - from).normalized, side = Vector3.Cross(Vector3.up, dir);
-            const int steps = 10;
-            for (int i = 0; i < steps; i++)
-            {
-                float k = i / (steps - 1f);
-                Vector3 p = Vector3.Lerp(from, to, k) + side * ((i % 2 == 0) ? 0.12f : -0.12f) + Vector3.up * 0.003f;
-                var fp = P.Box($"Footprint_{i}", p, new Vector3(0.11f, 0.006f, 0.26f), floorMat, root, false);
-                fp.transform.rotation = Quaternion.LookRotation(dir);
-                fp.isStatic = false;
-                float t = Mathf.Lerp(25.5f, 30.5f, k); // older prints have cooled more
-                ThermalSetup.AddBody(fp, ThermalSetup.Default, t, internalTemp: t);
-            }
-            var partition = P.Box("Partition", new Vector3(2.3f, 1f, -4.9f), new Vector3(0.15f, 2f, 2.4f), P.Mat("M_LabWall", new Color(0.8f, 0.78f, 0.72f)), root);
+            // 1) Steve skips the fire drill: he really walks (ScriptedWalk) round a partition and hides behind it.
+            //    Thermal cannot see through the partition – you have to look round it.
+            var wallMat = P.Mat("M_LabWall", new Color(0.8f, 0.78f, 0.72f));
+            var partition = P.Box("Partition", new Vector3(2.3f, 1f, -4.9f), new Vector3(0.15f, 2f, 2.4f), wallMat, root);
             partition.isStatic = false;
-            R.Person(root, "Steve", new Vector3(3.1f, 0f, -4.9f), -90f, ctrl, true, 34f, 34f, RescueTarget.Kind.Object, "STEVE");
-            var sandwich = P.Box("Sandwich", new Vector3(3.1f, 1.05f, -4.55f), new Vector3(0.16f, 0.06f, 0.1f), P.Mat("M_Sandwich", new Color(0.9f, 0.75f, 0.45f)), root, false);
+            // Steve is a firefighter (same model + locomotion controller as Gary) skipping the drill
+            var steve = new GameObject("Steve");
+            steve.transform.SetParent(root);
+            steve.transform.SetPositionAndRotation(new Vector3(-3.2f, 0f, -1.8f), Quaternion.Euler(0f, 120f, 0f));
+            var model = P.Place("Assets/Assets/Jucho/FirefightersPack/Models/Prefabs/Character/FirefighterOrange.prefab", steve.transform.position, 120f, steve.transform);
+            PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            P.StripColliders(model);
+            P.FitSize(model, 1.8f);
+            var mb = FirefighterFPSceneBuilder.GetBounds(model);
+            model.transform.position += Vector3.up * (0f - mb.min.y); // feet on the floor (floor top is y = 0)
+            var steveAnim = model.GetComponentInChildren<Animator>();
+            if (!steveAnim) steveAnim = model.AddComponent<Animator>();
+            steveAnim.runtimeAnimatorController = ctrl; steveAnim.applyRootMotion = false;
+            ThermalSetup.AutoRegions(ThermalSetup.AddBody(steve, ThermalSetup.Gear, 31f, internalTemp: 31f));
+            var walk = steve.AddComponent<ScriptedWalk>();
+            walk.path = new[] { new Vector3(-3.2f, 0f, -1.8f), new Vector3(-0.4f, 0f, -3.0f), new Vector3(2.0f, 0f, -3.4f),
+                new Vector3(2.9f, 0f, -3.5f), new Vector3(3.1f, 0f, -4.9f) };
+            walk.speed = 1.3f;
+            walk.bob = 0f;
+            var sandwich = P.Box("Sandwich", Vector3.zero, new Vector3(0.16f, 0.06f, 0.1f), P.Mat("M_Sandwich", new Color(0.9f, 0.75f, 0.45f)), steve.transform, false);
+            sandwich.transform.localPosition = new Vector3(0.25f, 1.0f, 0.25f);
+            var handBone = steveAnim.isHuman ? steveAnim.GetBoneTransform(HumanBodyBones.RightHand) : null;
+            if (handBone)
+            {
+                // held in the right hand, so it moves with the walk
+                sandwich.transform.SetParent(handBone, false);
+                sandwich.transform.localPosition = new Vector3(0f, 0.08f, 0.03f);
+                var ls = handBone.lossyScale;
+                sandwich.transform.localScale = new Vector3(0.16f / ls.x, 0.06f / ls.y, 0.1f / ls.z);
+            }
             sandwich.isStatic = false;
             ThermalSetup.AddBody(sandwich, ThermalSetup.Default, 45f, internalTemp: 45f); // toasted, obviously
 

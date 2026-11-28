@@ -68,12 +68,14 @@ namespace FlameAndBlame.EditorTools
                 case "build_rescue": RescueDemoBuilder.BuildNoPrompt(); break;
                 case "build_lab": ThermalLabBuilder.BuildNoPrompt(); break;
                 case "build_trailer": ThermalTrailerBuilder.BuildNoPrompt(); break;
+                case "record_trailer": File.WriteAllText("Temp/record_trailer.flag", "1"); PlayerSettings.runInBackground = true; EditorApplication.isPlaying = true; break;
                 case "dump": Dump(arg, log); break;
                 case "shot": Shot(arg); break;
                 case "camshot": { var c = Camera.main.transform; var e = c.eulerAngles; Shot(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4} {5} {6}", arg, c.position.x, c.position.y, c.position.z, e.x, e.y, Camera.main.fieldOfView)); break; }
                 case "find": FindNamed(arg); break;
                 case "tree": Tree(arg); break;
                 case "play": PlayerSettings.runInBackground = true; EditorApplication.isPlaying = true; break;
+                case "grab": FlameAndBlame.Gameplay.FrameGrab.Grab(Path.GetFullPath(Path.Combine(OutDir, arg + ".png"))); break;
                 case "screencap": ScreenCapture.CaptureScreenshot(Path.GetFullPath(Path.Combine(OutDir, arg + ".png"))); break;
                 case "stop": EditorApplication.isPlaying = false; break;
                 case "gameview": EditorApplication.ExecuteMenuItem("Window/General/Game"); break;

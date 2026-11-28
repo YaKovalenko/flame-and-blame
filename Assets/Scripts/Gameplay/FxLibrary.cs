@@ -129,6 +129,7 @@ namespace FlameAndBlame.Gameplay
         }
 
         public void Configure(Material m) => particleMaterial = m;
+        public Material ParticleMaterial => particleMaterial;
     }
 
     /// Shortcut used by gameplay code.
