@@ -1,4 +1,5 @@
 # 🔥 Flame and Blame — Thermal Imaging Camera
+<img width="1121" height="802" alt="image" src="https://github.com/user-attachments/assets/be581e32-b502-4822-a963-1ce2d048f1fa" />
 
 **Unity Gameplay Prototype | Thermal Imaging & Interactive Systems**
 
