@@ -1,0 +1,14 @@
+{
+    "name": "FlameAndBlame.Gameplay",
+    "rootNamespace": "FlameAndBlame.Gameplay",
+    "references": ["FlameAndBlame.Core", "FlameAndBlame.Smoke", "FlameAndBlame.Thermal", "FlameAndBlame.Pass", "FlameAndBlame.Player", "Unity.InputSystem"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

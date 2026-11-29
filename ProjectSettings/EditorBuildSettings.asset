@@ -6,8 +6,23 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/Scenes/ThermalLab.unity
+    guid: df73fe099a600d6428ccda37e149a642
+  - enabled: 1
+    path: Assets/Scenes/PassShakeDemo.unity
+    guid: 650cb18b8c67e6548af197d52919e71e
+  - enabled: 1
+    path: Assets/Scenes/ThermalDemo.unity
+    guid: 87cc5135f0ff1374f8cffe45685d1771
+  - enabled: 1
+    path: Assets/Scenes/RescueDemo.unity
+    guid: 79045c9b352a752499be051da621fb15
+  - enabled: 1
+    path: Assets/Scenes/ThermalTrailer.unity
+    guid: c2f075c9c7d6b5f45a6ee9cbd9d0260a
+  - enabled: 1
+    path: Assets/Scenes/FirefighterPrototype.unity
+    guid: 4fae35b0505e35840a8f09ffed6c0593
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0
